@@ -6,6 +6,7 @@
     ["puzzle", "puzzle.html", "パズル"],
     ["nfa", "nfa.html", "NFA"],
     ["regex", "regex.html", "正規表現"],
+    ["minimize", "minimize.html", "最小化"],
     ["lp", "lp.html", "線形計画"],
     ["simplex", "simplex.html", "シンプレックス表"],
     ["dijkstra", "dijkstra.html", "最短路"],

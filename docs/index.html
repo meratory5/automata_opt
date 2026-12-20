@@ -35,6 +35,11 @@
       <h3>正規表現をオートマトンにする</h3>
       <p>a(b|c)* のような検索パターンを入れると、NFA と DFA が描かれる。本物の正規表現エンジンとの答え合わせつき。</p>
     </a>
+    <a class="card" href="minimize.html">
+      <span class="tag">その次</span>
+      <h3>DFA の最小化</h3>
+      <p>無駄に大きく作った DFA から、同じ働きの状態を見つけてまとめる。「この文字列で区別できる」を表に書き込んでいく。</p>
+    </a>
   </div>
 
   <h2>数理最適化</h2>
@@ -62,7 +67,7 @@
   </div>
 
   <h2>おすすめの順番</h2>
-  <p>DFA を動かす（例を 2〜3 個）→ DFA パズル（★ を 3 問）→ NFA → 正規表現 → 線形計画 → シンプレックス表 → 最短路 → ナップサック。<br>
+  <p>DFA を動かす（例を 2〜3 個）→ DFA パズル（★ を 3 問）→ NFA → 正規表現 → 最小化 → 線形計画 → シンプレックス表 → 最短路 → ナップサック。<br>
   Python で同じことをやる版と、説明の文章は <a href="https://github.com/meratory5/automata_opt">GitHub のリポジトリ</a>の <code>automata/</code> と <code>optimization/</code> にある。</p>
 
   <footer>2026-12-19 から作っている。<a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a></footer>

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DFA の最小化 — automata_opt</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  table.pairs { border-collapse: collapse; font-family: var(--mono); font-size: 13px; }
+  table.pairs th { padding: 4px 8px; background: #f4f2ee; border: 1px solid var(--line); }
+  table.pairs td { border: 1px solid var(--line); width: 4.2em; height: 2.6em; text-align: center; vertical-align: middle; line-height: 1.2; }
+  table.pairs td.blank { border: none; background: transparent; }
+  table.pairs td.x { background: #ffedd5; color: var(--ng); }
+  table.pairs td.x.new { background: #ea580c; color: #fff; }
+  table.pairs td.same { background: var(--ok-soft); color: var(--ok); font-weight: 700; }
+  table.pairs td small { display: block; font-size: 11px; opacity: .85; }
+</style>
+</head>
+<body>
+<header class="top" data-here="minimize"></header>
+<script src="assets/nav.js"></script>
+<main>
+  <h1>DFA の最小化 — 同じ働きの状態をまとめる</h1>
+  <p class="lead">同じ言葉を受け付ける DFA はたくさんある。その中で状態がいちばん少ないものは、（名前の付け方を除けば）ただ 1 つに決まる。それを、区別できない状態どうしをまとめて作る。</p>
+
+  <div class="row" style="margin-bottom:12px">
+    <label for="ex">例:</label><select id="ex"></select>
+  </div>
+
+  <div class="grid2 half">
+    <div>
+      <h2 style="margin-top:0">元の DFA</h2>
+      <svg id="orig" class="diagram" viewBox="0 0 640 360"></svg>
+      <p class="small muted" id="origNote"></p>
+      <div class="row" style="margin:10px 0">
+        <button id="bStep" class="primary">1 段すすむ</button>
+        <button id="bAll">最後まで</button>
+        <button id="bReset">最初から</button>
+      </div>
+      <div class="panel" id="msg"></div>
+    </div>
+    <div>
+      <h2 style="margin-top:0">区別の表</h2>
+      <div id="pairs"></div>
+      <p class="small muted">マス (p, q) の × は「p と q は区別できる」。下の小さい文字は、区別に使える文字列（p から読むと OK、q からだとはじく、またはその逆）。最後まで × が付かなかった組は、どんな文字列でも区別できない＝まとめてよい。</p>
+      <h2>最小の DFA</h2>
+      <svg id="min" class="diagram" viewBox="0 0 640 300"></svg>
+      <p class="small" id="minNote"></p>
+    </div>
+  </div>
+
+  <div class="panel explain small" style="margin-top:14px">
+    <p><b>手順</b></p>
+    <p>0. 開始から辿り着けない状態は、あってもなくても同じなので消す。</p>
+    <p>1. 受理状態と、受理でない状態の組には × を付ける。空の文字列（何も読まない）で答えが違うから。</p>
+    <p>2. まだ × の無い組 (p, q) について、ある文字 a で、行き先の組 (p', q') にもう × があるなら、(p, q) にも × を付ける。p' と q' を区別する文字列 w の前に a を付けた「a w」で、p と q も区別できるから。</p>
+    <p>3. 新しい × が付かなくなるまで 2 をくり返す。残った組をまとめたものが最小の DFA。</p>
+    <p>こうして得られる最小の DFA の状態は、「この先どんな文字列が来たら OK になるか」の違いと 1 対 1 に対応する（マイヒル–ネローデの定理）。</p>
+  </div>
+
+  <footer><a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a></footer>
+</main>
+
+<script src="assets/automata.js"></script>
+<script>
+const EXAMPLES = [
+  {
+    name: "1 が偶数個（6 状態で作ってしまった版）",
+    states: ["A", "B", "C", "D", "E", "F"], alphabet: ["0", "1"], start: "A", accept: ["A", "B", "C"],
+    delta: { A: { "0": "B", "1": "D" }, B: { "0": "C", "1": "E" }, C: { "0": "A", "1": "F" },
+             D: { "0": "E", "1": "A" }, E: { "0": "F", "1": "B" }, F: { "0": "D", "1": "C" } },
+    pos: { A: [120, 100], B: [300, 100], C: [480, 100], D: [120, 270], E: [300, 270], F: [480, 270] },
+    loopDir: {},
+    note: "上の段が「1 が偶数個」、下の段が「奇数個」。0 を読むたびに横へずれるだけで、実は横の違いは何の意味もない。",
+  },
+  {
+    name: "「ab」を含む（余分な状態つき）",
+    states: ["s0", "s1", "s2", "s3", "s4", "s5"], alphabet: ["a", "b"], start: "s0", accept: ["s2", "s3"],
+    delta: { s0: { a: "s1", b: "s0" }, s1: { a: "s4", b: "s2" }, s2: { a: "s3", b: "s2" },
+             s3: { a: "s2", b: "s3" }, s4: { a: "s1", b: "s3" }, s5: { a: "s0", b: "s5" } },
+    pos: { s0: [120, 180], s1: [280, 90], s4: [280, 280], s2: [450, 90], s3: [450, 280], s5: [120, 330] },
+    loopDir: { s3: "down", s5: "down" },
+    note: "s1 と s4 は「直前が a」、s2 と s3 は「見つけた」で同じ働き。s5 には開始から辿り着けない。",
+  },
+  {
+    name: "2 進数で 3 の倍数（6 で割った余りで作った版）",
+    states: ["r0", "r1", "r2", "r3", "r4", "r5"], alphabet: ["0", "1"], start: "r0", accept: ["r0", "r3"],
+    delta: Object.fromEntries([0, 1, 2, 3, 4, 5].map(r => ["r" + r, { "0": "r" + (2 * r) % 6, "1": "r" + (2 * r + 1) % 6 }])),
+    note: "状態は「6 で割った余り」。3 の倍数かどうかには、余りを 3 で割った余りだけが効くので、r0 と r3、r1 と r4、r2 と r5 は同じ働き。",
+  },
+];
+
+const $ = (id) => document.getElementById(id);
+let M = EXAMPLES[0], R = null, rounds = [], shown = 0;
+
+function reachable(d) {
+  const seen = new Set([d.start]), st = [d.start];
+  while (st.length) { const q = st.pop(); for (const a of d.alphabet) { const t = d.delta[q][a]; if (!seen.has(t)) { seen.add(t); st.push(t); } } }
+  return d.states.filter(q => seen.has(q));
+}
+
+// 区別の表を作る。rounds[k] = その段で新しく × が付いた組の一覧 [p, q, 文字列]
+function compute(d) {
+  const S = reachable(d);
+  const key = (p, q) => S.indexOf(p) < S.indexOf(q) ? p + "|" + q : q + "|" + p;
+  const wit = new Map();
+  const rs = [];
+  const r0 = [];
+  for (let i = 0; i < S.length; i++) for (let j = 0; j < i; j++) {
+    const p = S[i], q = S[j];
+    if (d.accept.includes(p) !== d.accept.includes(q)) { wit.set(key(p, q), ""); r0.push([p, q, ""]); }
+  }
+  rs.push(r0);
+  for (;;) {
+    const nw = [];
+    for (let i = 0; i < S.length; i++) for (let j = 0; j < i; j++) {
+      const p = S[i], q = S[j];
+      if (wit.has(key(p, q))) continue;
+      for (const a of d.alphabet) {
+        const p2 = d.delta[p][a], q2 = d.delta[q][a];
+        if (p2 !== q2 && wit.has(key(p2, q2))) { nw.push([p, q, a + wit.get(key(p2, q2))]); break; }
+      }
+    }
+    if (!nw.length) break;
+    for (const [p, q, w] of nw) wit.set(key(p, q), w);
+    rs.push(nw);
+  }
+  return { S, key, rounds: rs };
+}
+
+function classes(S, marked, key) {
+  const parent = Object.fromEntries(S.map(q => [q, q]));
+  const find = (x) => parent[x] === x ? x : (parent[x] = find(parent[x]));
+  for (let i = 0; i < S.length; i++) for (let j = 0; j < i; j++) if (!marked.has(key(S[i], S[j]))) parent[find(S[i])] = find(S[j]);
+  const groups = {};
+  for (const q of S) (groups[find(q)] = groups[find(q)] || []).push(q);
+  return Object.values(groups);
+}
+
+function setExample(k) {
+  M = EXAMPLES[k]; $("ex").value = k;
+  R = compute(M); shown = 0;
+  draw();
+}
+
+function draw() {
+  const S = R.S, unreachable = M.states.filter(q => !S.includes(q));
+  const marked = new Map();
+  for (let k = 0; k < shown && k < R.rounds.length; k++) for (const [p, q, w] of R.rounds[k]) marked.set(R.key(p, q), { w, round: k });
+  const finished = shown > R.rounds.length;
+  Automata.render($("orig"), M, {});
+  // 辿り着けない状態を薄く
+  for (const q of unreachable) { const g = $("orig").querySelector(`[data-state="${q}"]`); if (g) g.style.opacity = shown >= 1 ? 0.25 : 1; }
+  $("origNote").textContent = M.note;
+
+  // 表（下三角）
+  let h = '<table class="pairs">';
+  for (let i = 1; i < S.length; i++) {
+    h += `<tr><th>${S[i]}</th>`;
+    for (let j = 0; j < S.length - 1; j++) {
+      if (j >= i) { h += '<td class="blank"></td>'; continue; }
+      const m = marked.get(R.key(S[i], S[j]));
+      if (m) h += `<td class="x ${m.round === shown - 1 && !finished ? "new" : ""}">×<small>${m.w === "" ? "空" : m.w}</small></td>`;
+      else h += `<td class="${finished ? "same" : ""}">${finished ? "=" : ""}</td>`;
+    }
+    h += "</tr>";
+  }
+  h += "<tr><th></th>" + S.slice(0, -1).map(q => `<th>${q}</th>`).join("") + "</tr></table>";
+  $("pairs").innerHTML = h;
+
+  // 説明
+  const msg = $("msg");
+  if (shown === 0) {
+    msg.innerHTML = unreachable.length
+      ? `まず、開始から辿り着けない状態 <b>${unreachable.join(", ")}</b> は消す（薄く表示）。そのあと「1 段すすむ」で表に × を付けていく。`
+      : "開始から辿り着けない状態は無い。「1 段すすむ」で、受理と非受理の組に × を付けるところから始める。";
+  } else if (!finished) {
+    const k = shown - 1, list = R.rounds[k];
+    msg.innerHTML = k === 0
+      ? `<b>1 段目</b>: 受理（${S.filter(q => M.accept.includes(q)).join(", ")}）と非受理の組 ${list.length} 個に ×。空の文字列で区別できる。`
+      : `<b>${k + 1} 段目</b>: 新しく ${list.length} 個に ×（濃いオレンジ）。例: ${list.slice(0, 3).map(([p, q, w]) => `(${p}, ${q}) は「${w[0]}」を読むと ${M.delta[p][w[0]]} と ${M.delta[q][w[0]]} に分かれ、そこは既に区別できる → 文字列「${w}」で区別`).join("。")}。`;
+  } else {
+    msg.innerHTML = "<b>新しい × が付かなくなった。</b>残った組（緑の =）は、どんな文字列を読ませても答えが同じ。まとめると右下の最小 DFA になる。";
+  }
+
+  // 最小 DFA
+  if (finished) {
+    const marks = new Set(marked.keys());
+    const cls = classes(S, marks, R.key);
+    const nameOf = {}; cls.forEach(c => { const n = c.join(""); c.forEach(q => nameOf[q] = n); });
+    const md = {
+      states: cls.map(c => c.join("")), alphabet: M.alphabet, start: nameOf[M.start],
+      accept: [...new Set(S.filter(q => M.accept.includes(q)).map(q => nameOf[q]))],
+      delta: Object.fromEntries(cls.map(c => [c.join(""), Object.fromEntries(M.alphabet.map(a => [a, nameOf[M.delta[c[0]][a]]]))])),
+    };
+    Automata.render($("min"), md, {});
+    $("minNote").textContent = `${M.states.length} 状態 → ${md.states.length} 状態（まとめた組: ${cls.filter(c => c.length > 1).map(c => "{" + c.join(", ") + "}").join(" ") || "なし"}${unreachable.length ? "。消した: " + unreachable.join(", ") : ""}）`;
+  } else {
+    const svg = $("min"); while (svg.firstChild) svg.removeChild(svg.firstChild);
+    $("minNote").textContent = "表ができたら、ここに出る。";
+  }
+  $("bStep").disabled = $("bAll").disabled = finished;
+}
+
+EXAMPLES.forEach((e, k) => { const o = document.createElement("option"); o.value = k; o.textContent = e.name; $("ex").appendChild(o); });
+$("ex").onchange = (e) => setExample(+e.target.value);
+$("bStep").onclick = () => { shown++; draw(); };
+$("bAll").onclick = () => { shown = R.rounds.length + 1; draw(); };
+$("bReset").onclick = () => { shown = 0; draw(); };
+setExample(0);
+</script>
+</body>
+</html>
