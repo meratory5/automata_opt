@@ -107,3 +107,27 @@ def test_dijkstra_matches_floyd_warshall():
                     D[i][j] = min(D[i][j], D[i][m] + D[m][j])
         for s in range(n):
             assert dijkstra.dijkstra(n, roads, s)[0] == D[s]
+
+
+import knapsack  # noqa: E402
+
+
+def test_knapsack_matches_brute_force():
+    from itertools import combinations
+    import random
+    rnd = random.Random(3)
+    cases = [(knapsack.ITEMS, c) for c in range(0, 16)]
+    for _ in range(100):
+        items = [(str(i), rnd.randint(1, 8), rnd.randint(0, 15)) for i in range(rnd.randint(1, 7))]
+        cases.append((items, rnd.randint(0, 20)))
+    for items, cap in cases:
+        brute = max(sum(v for _, _, v in c) for r in range(len(items) + 1)
+                    for c in combinations(items, r) if sum(w for _, w, _ in c) <= cap)
+        best, chosen, _ = knapsack.knapsack(items, cap)
+        assert best == brute
+        assert sum(items[i][1] for i in chosen) <= cap and sum(items[i][2] for i in chosen) == best
+
+
+def test_knapsack_greedy_loses_at_10():
+    assert knapsack.knapsack(knapsack.ITEMS, 10)[0] == 20
+    assert knapsack.greedy(knapsack.ITEMS, 10)[0] == 19

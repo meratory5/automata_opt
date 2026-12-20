@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ナップサック問題（動的計画法） — automata_opt</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  table.items td, table.items th { padding: 4px 10px; }
+  table.items tr.sel td { background: var(--ok-soft); }
+  table.items tr { cursor: pointer; }
+  table.dp { border-collapse: collapse; font-family: var(--mono); font-size: 14px; }
+  table.dp th, table.dp td { border: 1px solid var(--line); padding: 3px 6px; text-align: center; min-width: 2.2em; }
+  table.dp th { background: #f4f2ee; font-weight: 600; white-space: nowrap; }
+  @media (min-width: 821px) { .kgrid { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } }
+  table.dp td.empty { color: #ccc; }
+  table.dp td.cur { background: #ea580c; color: #fff; font-weight: 700; }
+  table.dp td.from1 { background: #dbe7ff; }
+  table.dp td.from2 { background: #ffedd5; }
+  table.dp td.back { background: var(--ok-soft); color: var(--ok); font-weight: 700; }
+  .bag { height: 34px; display: flex; border: 2px solid #3a3f46; border-radius: 6px; overflow: hidden; background: #fff; }
+  .bag div { border-right: 1px solid #fff; display: grid; place-items: center; font-size: 12px; color: #fff; white-space: nowrap; overflow: hidden; }
+</style>
+</head>
+<body>
+<header class="top" data-here="knapsack"></header>
+<script src="assets/nav.js"></script>
+<main>
+  <h1>ナップサック問題 — 動的計画法</h1>
+  <p class="lead">リュックに入る重さには限りがある。どの荷物を選べば、値打ちの合計がいちばん大きくなるか。全部の組み合わせを試すと 2<sup>荷物の数</sup> 通り。表を埋めるやり方（動的計画法）なら、荷物の数 × 重さの上限 マスで済む。</p>
+
+  <div class="grid2 kgrid">
+    <div>
+      <div class="panel">
+        <div class="row"><b>リュックに入る重さ:</b> <input id="cap" type="range" min="1" max="15" value="10"> <output id="capOut"></output></div>
+        <table class="delta items" id="items" style="margin-top:8px"></table>
+        <p class="small muted" style="margin:6px 0 0">荷物の行をクリックすると、自分で選んでリュックに入れられる。まずは自分で、いちばん良い詰め方を探してみて。</p>
+        <div style="margin-top:8px"><div class="bag" id="bag"></div></div>
+        <div id="mine" class="small" style="margin-top:6px"></div>
+      </div>
+      <div class="panel" style="margin-top:12px">
+        <b>貪欲法（値打ち ÷ 重さ が大きい順に入るだけ入れる）</b>
+        <div id="greedy" class="small" style="margin-top:4px"></div>
+      </div>
+    </div>
+    <div>
+      <div class="row" style="margin-bottom:8px">
+        <button id="bStep" class="primary">1 マスすすむ</button>
+        <button id="bRow">1 行すすむ</button>
+        <button id="bAll">最後まで</button>
+        <button id="bReset">最初から</button>
+      </div>
+      <div style="overflow-x:auto"><table class="dp" id="dp"></table></div>
+      <div class="panel" id="msg" style="margin-top:10px"></div>
+      <div class="panel explain small" style="margin-top:12px">
+        <p><b>表の意味</b>: 行 i・列 w のマスは「上から i 個の荷物だけを使い、重さ w までで作れる値打ちの最大」。</p>
+        <p><b>埋め方</b>: i 番目の荷物を<b>入れない</b>なら、すぐ上のマスと同じ（青）。<b>入れる</b>なら、その荷物の分だけ重さを空けた上の行のマス（オレンジ）＋その荷物の値打ち。大きいほうを書く。</p>
+        <p>右下のマスが答え。そこから「どちらを選んだか」を逆にたどると、入れた荷物が分かる（緑）。</p>
+        <p>小さな問題の答えを表に残して、大きな問題に使い回す。これが<b>動的計画法</b>。同じ計算を何度もしないので速い。</p>
+      </div>
+    </div>
+  </div>
+
+  <footer><a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a></footer>
+</main>
+
+<script>
+const ITEMS = [
+  { name: "テント", w: 6, v: 13, color: "#2563eb" },
+  { name: "寝袋", w: 5, v: 10, color: "#7c3aed" },
+  { name: "食料", w: 5, v: 10, color: "#0f766e" },
+  { name: "水筒", w: 4, v: 6, color: "#b45309" },
+  { name: "おにぎり", w: 2, v: 3, color: "#be185d" },
+  { name: "地図", w: 1, v: 1, color: "#4b5563" },
+];
+const $ = (id) => document.getElementById(id);
+let C = 10, filled = 0, mine = new Set();
+const N = ITEMS.length;
+
+function table() {
+  // T[i][w]: 上から i 個で重さ w まで
+  const T = [Array(C + 1).fill(0)];
+  for (let i = 1; i <= N; i++) {
+    const it = ITEMS[i - 1], row = [];
+    for (let w = 0; w <= C; w++) row.push(Math.max(T[i - 1][w], it.w <= w ? T[i - 1][w - it.w] + it.v : -Infinity));
+    T.push(row);
+  }
+  return T;
+}
+function backtrack(T) {
+  const cells = [], chosen = [];
+  let w = C;
+  for (let i = N; i >= 1; i--) {
+    cells.push([i, w]);
+    if (T[i][w] !== T[i - 1][w]) { chosen.push(i - 1); w -= ITEMS[i - 1].w; }
+  }
+  cells.push([0, w]);
+  return { cells, chosen: chosen.reverse() };
+}
+
+function draw() {
+  $("capOut").textContent = C;
+  // 荷物の表
+  let h = "<tr><th>荷物</th><th>重さ</th><th>値打ち</th><th>値打ち÷重さ</th></tr>";
+  ITEMS.forEach((it, i) => {
+    h += `<tr class="${mine.has(i) ? "sel" : ""}" data-i="${i}"><td><span class="sw" style="display:inline-block;width:10px;height:10px;background:${it.color};margin-right:6px"></span>${it.name}</td><td>${it.w}</td><td>${it.v}</td><td>${(it.v / it.w).toFixed(2)}</td></tr>`;
+  });
+  $("items").innerHTML = h;
+  $("items").querySelectorAll("tr[data-i]").forEach(tr => tr.onclick = () => {
+    const i = +tr.dataset.i; mine.has(i) ? mine.delete(i) : mine.add(i); draw();
+  });
+  // 自分のリュック
+  const mw = [...mine].reduce((s, i) => s + ITEMS[i].w, 0), mv = [...mine].reduce((s, i) => s + ITEMS[i].v, 0);
+  $("bag").innerHTML = [...mine].map(i => `<div style="width:${ITEMS[i].w / Math.max(C, mw) * 100}%;background:${ITEMS[i].color}">${ITEMS[i].name}</div>`).join("");
+  $("bag").style.borderColor = mw > C ? "var(--ng)" : "#3a3f46";
+  const T = table(), best = T[N][C];
+  $("mine").innerHTML = mine.size === 0 ? "（まだ何も入れていない）" :
+    `重さ ${mw} / ${C}　値打ち <b>${mv}</b>` + (mw > C ? ' <b style="color:var(--ng)">重すぎて入らない！</b>' : (mv === best ? ' <b style="color:var(--ok)">いちばん良い詰め方！</b>' : `（いちばん良いのは ${best}。もっと良い詰め方がある）`));
+
+  // 貪欲法
+  const order = ITEMS.map((it, i) => i).sort((a, b) => ITEMS[b].v / ITEMS[b].w - ITEMS[a].v / ITEMS[a].w);
+  let gw = 0, gv = 0; const gs = [];
+  for (const i of order) if (gw + ITEMS[i].w <= C) { gw += ITEMS[i].w; gv += ITEMS[i].v; gs.push(ITEMS[i].name); }
+  $("greedy").innerHTML = `${gs.join("・") || "なし"} → 重さ ${gw}、値打ち <b>${gv}</b>` +
+    (gv < best ? `　<b style="color:var(--ng)">最善（${best}）に負ける</b>。割のいいものを先に取ると、残りの隙間がうまく埋まらないことがある。` : "　（この重さでは最善と同じ）");
+
+  // DP 表
+  const total = N * (C + 1);
+  let cur = null;
+  if (filled > 0 && filled < total) cur = [Math.floor((filled - 1) / (C + 1)) + 1, (filled - 1) % (C + 1)];
+  const done = filled >= total;
+  const back = done ? backtrack(T) : null;
+  const backSet = new Set(back ? back.cells.map(([i, w]) => i + "," + w) : []);
+  let d = "<tr><th>荷物＼重さ</th>" + Array.from({ length: C + 1 }, (_, w) => `<th>${w}</th>`).join("") + "</tr>";
+  for (let i = 0; i <= N; i++) {
+    d += `<tr><th>${i === 0 ? "（なし）" : "〜" + ITEMS[i - 1].name}</th>`;
+    for (let w = 0; w <= C; w++) {
+      const idx = i === 0 ? -1 : (i - 1) * (C + 1) + w;   // このマスを埋める順番
+      const shown = i === 0 || idx < filled;
+      let cls = shown ? "" : "empty";
+      if (cur && cur[0] === i && cur[1] === w) cls = "cur";
+      else if (cur && i === cur[0] - 1 && w === cur[1]) cls = "from1";
+      else if (cur && i === cur[0] - 1 && ITEMS[cur[0] - 1].w <= cur[1] && w === cur[1] - ITEMS[cur[0] - 1].w) cls = "from2";
+      if (backSet.has(i + "," + w)) cls = "back";
+      d += `<td class="${cls}">${shown ? T[i][w] : "·"}</td>`;
+    }
+    d += "</tr>";
+  }
+  $("dp").innerHTML = d;
+
+  // 説明
+  if (done) {
+    $("msg").innerHTML = `<b style="color:var(--ok)">答え: 値打ち ${best}</b>。入れるのは ${back.chosen.map(i => ITEMS[i].name).join("・")}（重さ ${back.chosen.reduce((s, i) => s + ITEMS[i].w, 0)}）。緑のマスが、右下から逆にたどった道。上と同じ数なら「入れていない」、違えば「入れた」。`;
+  } else if (cur) {
+    const [i, w] = cur, it = ITEMS[i - 1];
+    const skip = T[i - 1][w], take = it.w <= w ? T[i - 1][w - it.w] + it.v : null;
+    $("msg").innerHTML = `「〜${it.name}」の行、重さ ${w} のマス: 入れない → 上の <b style="color:var(--accent)">${skip}</b>。` +
+      (take === null ? `${it.name} は重さ ${it.w} なので入らない。` : `入れる → 重さ ${w - it.w} の上のマス ${T[i - 1][w - it.w]} ＋ ${it.v} = <b style="color:#ea580c">${take}</b>。`) +
+      `大きいほうの <b>${T[i][w]}</b> を書く。`;
+  } else {
+    $("msg").textContent = "「1 マスすすむ」で表を埋め始める。一番上の行（荷物なし）は全部 0。";
+  }
+  $("bStep").disabled = $("bRow").disabled = $("bAll").disabled = done;
+}
+
+$("cap").oninput = (e) => { C = +e.target.value; filled = 0; draw(); };
+$("bStep").onclick = () => { filled++; draw(); };
+$("bRow").onclick = () => { filled = Math.min(N * (C + 1), (Math.floor(filled / (C + 1)) + 1) * (C + 1)); draw(); };
+$("bAll").onclick = () => { filled = N * (C + 1); draw(); };
+$("bReset").onclick = () => { filled = 0; draw(); };
+draw();
+</script>
+</body>
+</html>
