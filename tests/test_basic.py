@@ -55,3 +55,30 @@ def test_bakery_fractional():
     best, val, _ = lp2d.solve(prob)
     assert best == (F(22, 5), F(24, 5)) and val == F(186, 5)   # (4.4, 4.8) → 37.2
     assert lp2d.solve_integer(prob) == ((4, 5), 37)
+
+
+import simplex  # noqa: E402
+
+
+def test_simplex_examples():
+    s, v, x, path = simplex.simplex(*simplex.EXAMPLES["パン屋"])
+    assert (s, v, x) == ("optimal", 36, [2, 6]) and path == [[0, 0], [0, 7], [2, 6]]
+    s, v, x, _ = simplex.simplex(*simplex.EXAMPLES["変数 3 つ"])
+    assert (s, v, x) == ("optimal", 13, [2, 0, 1])
+    s, v, x, _ = simplex.simplex(*simplex.EXAMPLES["作業時間に余裕（答えが分数）"])
+    assert (s, v, x) == ("optimal", F(186, 5), [F(22, 5), F(24, 5)])
+    assert simplex.simplex(*simplex.EXAMPLES["上限なし"])[0] == "unbounded"
+
+
+def test_simplex_matches_vertex_enumeration():
+    # 2 変数の問題をいくつか作って、角を全部調べる lp2d と同じ最大値になるか
+    import random
+    rnd = random.Random(1)
+    for _ in range(200):
+        c = [rnd.randint(0, 9), rnd.randint(0, 9)]
+        A = [[rnd.randint(1, 6), rnd.randint(1, 6)] for _ in range(rnd.randint(1, 4))]
+        b = [rnd.randint(0, 30) for _ in A]
+        s, v, _, _ = simplex.simplex(c, A, b)
+        cons = [(a[0], a[1], r) for a, r in zip(A, b)] + [(-1, 0, 0), (0, -1, 0)]
+        _, v2, _ = lp2d.solve({"c": tuple(c), "cons": cons})
+        assert s == "optimal" and v == v2

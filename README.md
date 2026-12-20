@@ -12,6 +12,7 @@
 | [NFA](https://meratory5.github.io/automata_opt/nfa.html) | 分身する機械 NFA（3 例）を動かし、同時に、部分集合構成で直した DFA の上でも同じ所が光る。「後ろから 3 文字目が 1」で 4 状態 → 8 状態に増える |
 | [正規表現](https://meratory5.github.io/automata_opt/regex.html) | 正規表現（`| * + ? ( )`、英数字）を入れると、グルシコフの構成で ε なしの NFA にし、部分集合構成で DFA にして描く。1 文字ずつ動かせる。まとめて試す欄は、ブラウザの RegExp の答えと突き合わせる |
 | [線形計画](https://meratory5.github.io/automata_opt/lp.html) | パン屋の LP を平面の図で。利益の線、答えが角になること、シンプレックス法で角をたどる動き、整数計画とのちがい |
+| [シンプレックス表](https://meratory5.github.io/automata_opt/simplex.html) | 表（タブロー）でシンプレックス法を 1 手ずつ。入る列・出る行・比・ピボットを色で示し、言葉で説明。分数で正確。問題は書き換えられる（≤ の条件、変数 6 つまで）。2 変数なら通った角を図に描く |
 
 ## 決まったこと
 
@@ -35,12 +36,13 @@ automata_opt/
 │   ├── nfa.html          NFA と部分集合構成
 │   ├── regex.html        正規表現 → NFA（グルシコフ）→ DFA
 │   ├── lp.html           線形計画
+│   ├── simplex.html      シンプレックス法の表（タブロー）
 │   └── assets/
 │       ├── automata.js   DFA の計算（run / accepts / allStrings）、NFA（nfaStep / subsetConstruction）、状態図の SVG 描画（render。NFA の複数の行き先・光る状態の集合にも対応）
 │       ├── nav.js        上のメニュー（ページを足したら PAGES に 1 行）
 │       └── style.css
 ├── automata/             オートマトン: 解説 README.md と dfa.py
-├── optimization/         最適化: 解説 README.md と lp2d.py
+├── optimization/         最適化: 解説 README.md と lp2d.py（角を全部調べる）・simplex.py（表のシンプレックス法）
 └── tests/test_basic.py   python -m pytest tests
 ```
 
@@ -62,7 +64,9 @@ python -m pytest tests
 - 正規表現 17 個（ページの例 8 個と、`a?`・`(a|)b`・`(a*)*`・`(ab|a)(bc|c)` などの変わった形 9 個）で、グルシコフの NFA・それを直した DFA・ブラウザの RegExp の 3 つが、長さ 7 までの全文字列で同じ答えを出した。`(a|b)*a(a|b)^k` の DFA は k=1..5 で 5, 9, 17, 33, 65 状態（ほぼ倍々）
 - JS の RegExp は `a**` を受け付けない（Nothing to repeat）が、このページは `(a*)*` と同じに扱う
 - LP の答え: 最初の設定で (2, 6) 利益 36、作業時間 14 で (4.4, 4.8) 利益 37.2／整数なら (4, 5) 利益 37。Web 版と Python 版で一致
-- pytest 7 本が通る（DFA 5 つを長さ 8〜10 までの全文字列で、条件と突き合わせ）
+- pytest 9 本が通る（DFA 5 つを長さ 8〜10 までの全文字列で条件と突き合わせ、LP、シンプレックス法。シンプレックス法はランダムな 2 変数の問題 200 個で、角を全部調べる方法と最大値が一致）
+- シンプレックス表のページで 4 例を最後まで解いた: パン屋 (0,0)→(0,7)→(2,6) で 36、変数 3 つ (0,0,0)→(5/2,0,0)→(2,0,1) で 13、分数の例 (22/5, 24/5) で 186/5、上限なしの例は「非有界」と出る。Python 版と同じ道のり
+- 表のマスに `row` という class を付けたら、共通 CSS の `.row`（flex）に当たって表が崩れた。ページ内の class は共通 CSS の名前（row, chip, card, panel など）を避ける
 - スマホ幅（375px）: パズルのページは確かめて直した（一覧を横並びに、2 列を 1 列に）。DFA・LP のページのスマホ幅は未確認
 
 ## 分かったこと・はまった点

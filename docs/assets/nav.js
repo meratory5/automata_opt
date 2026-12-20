@@ -7,6 +7,7 @@
     ["nfa", "nfa.html", "NFA"],
     ["regex", "regex.html", "正規表現"],
     ["lp", "lp.html", "線形計画"],
+    ["simplex", "simplex.html", "シンプレックス表"],
   ];
   const h = document.querySelector("header.top");
   if (!h) return;

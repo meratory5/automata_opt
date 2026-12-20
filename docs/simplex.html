@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>シンプレックス法を表で解く — automata_opt</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  textarea { font: 15px var(--mono); width: 100%; min-height: 8.5em; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  table.tab { border-collapse: collapse; font-family: var(--mono); font-size: 15px; }
+  table.tab th, table.tab td { border: 1px solid var(--line); padding: 4px 10px; text-align: right; min-width: 3.2em; }
+  table.tab th { background: #f4f2ee; text-align: center; }
+  table.tab tr.z td, table.tab tr.z th { border-top: 2px solid #888; }
+  table.tab td.pcol { background: #fff4e6; }
+  table.tab td.prow { background: #eef4ff; }
+  table.tab td.piv { background: #ea580c; color: #fff; font-weight: 700; }
+  table.tab td.neg { color: var(--ng); font-weight: 700; }
+  table.tab td.ratio { color: var(--muted); border: none; text-align: left; }
+  table.tab td.ratio.min { color: var(--accent); font-weight: 700; }
+  .stepmsg p { margin: 0.35em 0; }
+  svg#mini { width: 100%; max-width: 360px; height: auto; display: block; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+  .err { color: var(--ng); font-weight: 600; }
+</style>
+</head>
+<body>
+<header class="top" data-here="simplex"></header>
+<script src="assets/nav.js"></script>
+<main>
+  <h1>シンプレックス法を表で解く</h1>
+  <p class="lead">「角から隣の角へ、良くなる方へ」を、図を描かずに表（タブロー）の計算だけでやる方法。変数がいくつあっても同じ手順で進める。</p>
+
+  <div class="grid2">
+    <div>
+      <div class="panel">
+        <div class="row" style="margin-bottom:6px">
+          <b>問題</b>
+          <select id="ex"></select>
+        </div>
+        <textarea id="src" spellcheck="false"></textarea>
+        <p class="small muted" style="margin:4px 0 0">1 行目に「最大化 3x + 5y」、2 行目から「x + 2y &lt;= 14」の形の条件。変数は英字 1 文字。右辺は 0 以上（x, y, … ≥ 0 は書かなくても入っている）。</p>
+        <div id="err" class="err"></div>
+      </div>
+      <div class="row" style="margin:12px 0">
+        <button id="bNext" class="primary">次の一手</button>
+        <button id="bBack">1 手もどる</button>
+        <button id="bReset">最初から</button>
+        <span id="stepNo" class="muted small"></span>
+      </div>
+      <div id="tab"></div>
+      <div class="panel stepmsg" id="msg" style="margin-top:12px"></div>
+    </div>
+    <div>
+      <div class="panel" id="solPanel">
+        <b>いまの角（基底解）</b>
+        <div id="sol" class="trace" style="margin-top:4px"></div>
+        <div id="obj" class="verdict wait" style="margin-top:8px"></div>
+      </div>
+      <div id="miniWrap" style="margin-top:12px">
+        <svg id="mini" viewBox="0 0 360 340"></svg>
+        <p class="small muted">変数が 2 つのときだけ、図の上で通った角を描く。</p>
+      </div>
+      <div class="panel explain small" style="margin-top:12px">
+        <p><b>表の読み方</b></p>
+        <p>・条件ごとに「余り」の変数 s を足して等式にする（x + 2y + s1 = 14。s1 は使い残した小麦粉）。</p>
+        <p>・左の列の変数（基底変数）だけが 0 でない値をもち、その値は右端の列。ほかの変数は 0。これが今いる角。最初は x = y = 0、つまり原点。</p>
+        <p>・一番下の z の行は「その変数を 1 増やすと、利益がどれだけ<b>減る</b>か」。負の数があれば、その変数を増やすと利益が上がる。</p>
+        <p>・<b>入る列</b>: z の行でいちばん負の列（オレンジ）。<b>出る行</b>: 右端 ÷ その列の正の数 がいちばん小さい行（青）。その数だけ増やすと、ちょうどその条件を使い切る（それ以上増やすとはみ出す）。</p>
+        <p>・交わる所（ピボット）を 1 にして、同じ列のほかを 0 にするよう行を足し引きする。これが「隣の角へ移る」こと。</p>
+        <p>・z の行に負の数が無くなったら、どちらへ動いても良くならない＝最適。</p>
+      </div>
+    </div>
+  </div>
+
+  <footer>計算は分数で正確に行う。入る列は「いちばん負」、同点なら左。出る行は比が最小、同点なら上（このやり方だと、まれに同じ所を回り続ける「巡回」が起こりうるが、ここの例では起きない）。<br>
+  <a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a>／<a href="lp.html">図で見る線形計画</a></footer>
+</main>
+
+<script>
+// ---- 分数 ----
+function gcd(a, b) { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, a % b]; return a || 1; }
+class Q {
+  constructor(n, d = 1) { if (d < 0) { n = -n; d = -d; } const g = gcd(n, d); this.n = n / g; this.d = d / g; }
+  add(o) { return new Q(this.n * o.d + o.n * this.d, this.d * o.d); }
+  sub(o) { return new Q(this.n * o.d - o.n * this.d, this.d * o.d); }
+  mul(o) { return new Q(this.n * o.n, this.d * o.d); }
+  div(o) { return new Q(this.n * o.d, this.d * o.n); }
+  sign() { return Math.sign(this.n); }
+  lt(o) { return this.n * o.d < o.n * this.d; }
+  eq(o) { return this.n === o.n && this.d === o.d; }
+  val() { return this.n / this.d; }
+  toString() { return this.d === 1 ? String(this.n) : `${this.n}/${this.d}`; }
+}
+const q = (n) => new Q(n);
+
+const EXAMPLES = [
+  ["パン屋（図で見る線形計画と同じ）", "最大化 3x + 5y\nx + 2y <= 14\n3x + y <= 18\nx + y <= 8"],
+  ["変数 3 つ", "最大化 5x + 4y + 3z\n2x + 3y + z <= 5\n4x + y + 2z <= 11\n3x + 4y + 2z <= 8"],
+  ["作業時間に余裕（答えが分数）", "最大化 3x + 5y\nx + 2y <= 14\n3x + y <= 18\nx + y <= 14"],
+  ["上限なし（いくらでも増やせる）", "最大化 x + y\nx - y <= 2\n-x + y <= 3"],
+];
+
+// 「3x - y + z」を {x:3, y:-1, z:1} に
+function parseLinear(s) {
+  const t = s.replace(/\s+/g, "").replace(/−/g, "-");
+  if (!t) throw new Error("式が空");
+  const terms = t.match(/[+-]?[^+-]+/g);
+  const out = {};
+  for (const term of terms) {
+    const m = term.match(/^([+-]?)(\d*(?:\.\d+)?)(?:\*)?([A-Za-z])$/);
+    if (!m) throw new Error(`「${term}」が読めない（3x や -y の形で）`);
+    let c = m[2] === "" ? 1 : Number(m[2]);
+    if (!Number.isInteger(c)) throw new Error(`係数は整数で（${term}）`);
+    if (m[1] === "-") c = -c;
+    out[m[3]] = (out[m[3]] || 0) + c;
+  }
+  return out;
+}
+
+function parseProblem(src) {
+  const lines = src.split("\n").map(s => s.trim()).filter(Boolean);
+  if (lines.length < 2) throw new Error("目的の行と、条件を 1 行以上");
+  const m = lines[0].match(/^(?:最大化|max)\s*:?\s*(.+)$/i);
+  if (!m) throw new Error("1 行目は「最大化 3x + 5y」の形で");
+  const obj = parseLinear(m[1]);
+  const cons = lines.slice(1).map((ln, k) => {
+    const mm = ln.match(/^(.+?)(<=|≤)(.+)$/);
+    if (!mm) throw new Error(`${k + 2} 行目: 「… <= 数」の形で（>= や = はこのページでは扱わない）`);
+    const rhs = Number(mm[3].trim());
+    if (!Number.isInteger(rhs) || rhs < 0) throw new Error(`${k + 2} 行目: 右辺は 0 以上の整数で`);
+    return { a: parseLinear(mm[1]), r: rhs };
+  });
+  const vars = [...new Set([...Object.keys(obj), ...cons.flatMap(c => Object.keys(c.a))])].sort();
+  if (vars.length > 6) throw new Error("変数は 6 つまで");
+  return { obj, cons, vars };
+}
+
+// タブロー: rows[i] = 係数の配列（変数, スラック）+ 右辺。z 行 = -c。basis[i] = 列番号
+function initTableau(P) {
+  const n = P.vars.length, m = P.cons.length;
+  const names = [...P.vars, ...P.cons.map((_, i) => "s" + (i + 1))];
+  const rows = P.cons.map((c, i) => [
+    ...P.vars.map(v => q(c.a[v] || 0)),
+    ...P.cons.map((_, j) => q(i === j ? 1 : 0)),
+    q(c.r),
+  ]);
+  const z = [...P.vars.map(v => q(-(P.obj[v] || 0))), ...P.cons.map(() => q(0)), q(0)];
+  return { names, rows, z, basis: P.cons.map((_, i) => n + i), n, m };
+}
+
+function choose(T) {
+  // 入る列
+  let col = -1;
+  for (let j = 0; j < T.names.length; j++) if (T.z[j].sign() < 0 && (col < 0 || T.z[j].lt(T.z[col]))) col = j;
+  if (col < 0) return { done: "optimal" };
+  let row = -1, best = null;
+  const ratios = T.rows.map((r, i) => {
+    if (r[col].sign() <= 0) return null;
+    const ratio = r[r.length - 1].div(r[col]);
+    if (row < 0 || ratio.lt(best)) { row = i; best = ratio; }
+    return ratio;
+  });
+  if (row < 0) return { done: "unbounded", col };
+  return { col, row, ratios };
+}
+
+function pivot(T, row, col) {
+  const R = T.rows.map(r => r.slice()), Z = T.z.slice();
+  const p = R[row][col];
+  R[row] = R[row].map(x => x.div(p));
+  for (let i = 0; i < R.length; i++) if (i !== row && R[i][col].sign() !== 0) {
+    const f = R[i][col]; R[i] = R[i].map((x, k) => x.sub(f.mul(R[row][k])));
+  }
+  const f = Z[col];
+  const Z2 = Z.map((x, k) => x.sub(f.mul(R[row][k])));
+  const basis = T.basis.slice(); basis[row] = col;
+  return Object.assign({}, T, { rows: R, z: Z2, basis });
+}
+
+function solution(T) {
+  const v = T.names.map(() => q(0));
+  T.basis.forEach((b, i) => v[b] = T.rows[i][T.rows[i].length - 1]);
+  return v;
+}
+
+// ---- 画面 ----
+const $ = (id) => document.getElementById(id);
+let P = null, history = [];
+EXAMPLES.forEach(([name], k) => { const o = document.createElement("option"); o.value = k; o.textContent = name; $("ex").appendChild(o); });
+
+function load() {
+  try { P = parseProblem($("src").value); $("err").textContent = ""; }
+  catch (e) { $("err").textContent = e.message; P = null; $("tab").innerHTML = ""; return; }
+  history = [initTableau(P)];
+  draw();
+}
+
+function draw() {
+  const T = history[history.length - 1];
+  const c = choose(T);
+  let h = '<table class="tab"><tr><th>基底</th>' + T.names.map(n => `<th>${n}</th>`).join("") + "<th>右辺</th><td class='ratio'></td></tr>";
+  T.rows.forEach((r, i) => {
+    h += `<tr><th>${T.names[T.basis[i]]}</th>`;
+    r.forEach((x, k) => {
+      let cls = "";
+      if (c.col === k && k < T.names.length) cls = "pcol";
+      if (c.row === i) cls = "prow";
+      if (c.row === i && c.col === k) cls = "piv";
+      h += `<td class="${cls}">${x}</td>`;
+    });
+    const rt = c.ratios ? c.ratios[i] : null;
+    h += `<td class="ratio ${c.row === i ? "min" : ""}">${rt ? "比 " + rt : (c.ratios ? "—" : "")}</td></tr>`;
+  });
+  h += `<tr class="z"><th>z</th>` + T.z.map((x, k) => `<td class="${k < T.names.length && x.sign() < 0 ? (c.col === k ? "neg pcol" : "neg") : ""}">${x}</td>`).join("") + "<td class='ratio'></td></tr></table>";
+  $("tab").innerHTML = h;
+
+  const v = solution(T);
+  $("sol").textContent = T.names.map((n, k) => `${n} = ${v[k]}`).join(",  ");
+  const zval = T.z[T.z.length - 1];
+  $("stepNo").textContent = `${history.length - 1} 手目`;
+  const o = $("obj");
+  if (c.done === "optimal") {
+    o.className = "verdict ok";
+    o.textContent = `最適！ 最大値 ${zval}（` + P.vars.map((n, k) => `${n} = ${v[k]}`).join(", ") + "）";
+    $("msg").innerHTML = `<p><b>z の行に負の数が無い。</b>どの変数を増やしても利益は上がらないので、ここが最適。</p>`;
+  } else if (c.done === "unbounded") {
+    o.className = "verdict ng";
+    o.textContent = `上限なし — ${T.names[c.col]} をいくらでも増やせる`;
+    $("msg").innerHTML = `<p><b>${T.names[c.col]} の列に正の数が無い。</b>どの条件も ${T.names[c.col]} を増やすのを止めない（増やすほど余りも増える）。だから利益はいくらでも大きくできる＝「非有界」。</p>`;
+  } else {
+    o.className = "verdict wait";
+    o.textContent = `いまの値 z = ${zval}`;
+    const e = T.names[c.col], l = T.names[T.basis[c.row]];
+    $("msg").innerHTML =
+      `<p><b>入る列: ${e}</b> — z の行で ${T.z[c.col]} がいちばん負。${e} を 1 増やすと z が ${new Q(-T.z[c.col].n, T.z[c.col].d)} 増える。</p>` +
+      `<p><b>出る行: ${l}</b> — 比（右辺 ÷ ${e} の列）が ${c.ratios[c.row]} でいちばん小さい。${e} は ${c.ratios[c.row]} までしか増やせず、そこで ${l} が 0 になる（その条件を使い切る）。</p>` +
+      `<p>「次の一手」で、オレンジのマス（${T.rows[c.row][c.col]}）を軸に行を足し引きして、${e} を基底に入れ、${l} を外す。</p>`;
+  }
+  $("bNext").disabled = !!c.done; $("bBack").disabled = history.length <= 1;
+  drawMini();
+}
+
+function drawMini() {
+  const svg = $("mini");
+  const show = P && P.vars.length === 2;
+  $("miniWrap").style.display = show ? "" : "none";
+  if (!show) return;
+  while (svg.firstChild) svg.removeChild(svg.firstChild);
+  const NS = "http://www.w3.org/2000/svg", E = (n, a) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); return e; };
+  // 頂点を集めて表示の範囲を決める
+  const [vx, vy] = P.vars;
+  const pts = history.map(T => { const v = solution(T); return [v[0].val(), v[1].val()]; });
+  let poly = [[0, 0], [1e3, 0], [1e3, 1e3], [0, 1e3]];
+  for (const c of P.cons) {
+    const a = c.a[vx] || 0, b = c.a[vy] || 0, r = c.r, out = [], f = p => a * p[0] + b * p[1] - r;
+    for (let k = 0; k < poly.length; k++) {
+      const A = poly[k], B = poly[(k + 1) % poly.length], fa = f(A), fb = f(B);
+      if (fa <= 1e-9) out.push(A);
+      if ((fa < -1e-9 && fb > 1e-9) || (fa > 1e-9 && fb < -1e-9)) { const t = fa / (fa - fb); out.push([A[0] + t * (B[0] - A[0]), A[1] + t * (B[1] - A[1])]); }
+    }
+    poly = out;
+  }
+  const finite = poly.filter(p => p[0] < 999 && p[1] < 999);
+  const M = Math.max(4, ...finite.map(p => Math.max(p[0], p[1])), ...pts.map(p => Math.max(p[0], p[1]))) * 1.15;
+  const X = x => 30 + x / M * 310, Y = y => 315 - y / M * 295;
+  E("polygon", { points: poly.map(p => X(Math.min(p[0], M * 2)) + "," + Y(Math.min(p[1], M * 2))).join(" "), fill: "#dbe7ff", stroke: "#2563eb", "stroke-width": 1.5 });
+  E("line", { x1: X(0), y1: Y(0), x2: X(M), y2: Y(0), stroke: "#555" });
+  E("line", { x1: X(0), y1: Y(0), x2: X(0), y2: Y(M), stroke: "#555" });
+  E("text", { x: X(M) - 4, y: Y(0) - 6, "text-anchor": "end", "font-size": 12, fill: "#6a6f76" }).textContent = vx;
+  E("text", { x: X(0) + 6, y: Y(M) + 12, "font-size": 12, fill: "#6a6f76" }).textContent = vy;
+  if (pts.length > 1) E("polyline", { points: pts.map(p => X(p[0]) + "," + Y(p[1])).join(" "), fill: "none", stroke: "#ea580c", "stroke-width": 3 });
+  pts.forEach((p, k) => {
+    E("circle", { cx: X(p[0]), cy: Y(p[1]), r: k === pts.length - 1 ? 7 : 4.5, fill: k === pts.length - 1 ? "#ea580c" : "#fff", stroke: "#ea580c", "stroke-width": 2 });
+    E("text", { x: X(p[0]) + 9, y: Y(p[1]) - 7, "font-size": 12, fill: "#1f2328" }).textContent = k + "手目";
+  });
+  svg.setAttribute("viewBox", "0 0 360 340");
+}
+
+$("ex").onchange = (e) => { $("src").value = EXAMPLES[+e.target.value][1]; load(); };
+$("src").oninput = load;
+$("bNext").onclick = () => {
+  const T = history[history.length - 1], c = choose(T);
+  if (c.done) return;
+  history.push(pivot(T, c.row, c.col)); draw();
+};
+$("bBack").onclick = () => { if (history.length > 1) { history.pop(); draw(); } };
+$("bReset").onclick = () => { history = history.slice(0, 1); draw(); };
+$("src").value = EXAMPLES[0][1];
+load();
+</script>
+</body>
+</html>
