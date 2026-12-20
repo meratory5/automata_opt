@@ -7,15 +7,8 @@
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="index.html">automata_opt</a>
-  <nav>
-    <a href="dfa.html">DFA を動かす</a>
-    <a href="puzzle.html">DFA パズル</a>
-    <a href="nfa.html" class="here">NFA</a>
-    <a href="lp.html">線形計画</a>
-  </nav>
-</header>
+<header class="top" data-here="nfa"></header>
+<script src="assets/nav.js"></script>
 <main>
   <h1>NFA — 分身する機械と、DFA への直し方</h1>
   <p class="lead">NFA（非決定性有限オートマトン）は、同じ文字で行き先が 2 つ以上あってもよい機械。そのときは<b>分身して両方へ進む</b>。最後に分身のどれか 1 つでも二重丸にいれば OK。</p>

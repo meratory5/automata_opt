@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>正規表現をオートマトンにする — automata_opt</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  #re { font-size: 20px; min-width: 16em; }
+  .err { color: var(--ng); font-weight: 600; }
+  table.res td { font-family: var(--mono); }
+  textarea { font: 15px var(--mono); width: 100%; min-height: 9em; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+</style>
+</head>
+<body>
+<header class="top" data-here="regex"></header>
+<script src="assets/nav.js"></script>
+<main>
+  <h1>正規表現をオートマトンにする</h1>
+  <p class="lead">検索で使う正規表現（パターン）は、そのまま NFA に直せる。さらに DFA にも直せる。つまり「正規表現で書ける言葉」と「有限オートマトンで受け付けられる言葉」は同じもの。</p>
+
+  <div class="panel">
+    <div class="row">
+      <label for="re"><b>正規表現:</b></label>
+      <input id="re" type="text" autocomplete="off" spellcheck="false" value="a(b|c)*">
+      <span id="reErr" class="err"></span>
+    </div>
+    <div class="row small muted" style="margin-top:6px"><span>例:</span><div id="exs" class="chips"></div></div>
+    <p class="small muted" style="margin:6px 0 0">書き方: <code>ab</code> 続けて、<code>a|b</code> どちらか、<code>a*</code> 0 回以上くり返し、<code>a+</code> 1 回以上、<code>a?</code> あってもなくても、<code>( )</code> まとめる。文字は英数字 1 文字ずつ。文字列の<b>全体</b>がパターンに合えば OK。</p>
+  </div>
+
+  <div class="grid2 half" style="margin-top:14px">
+    <div>
+      <h2 style="margin-top:0">NFA（グルシコフの構成）</h2>
+      <svg id="nfa" class="diagram" viewBox="0 0 640 320"></svg>
+      <p class="small muted">状態は「パターンの中の何文字目まで合わせたか」。a1 は 1 文字目の a、c3 は 3 文字目の c。S は開始。</p>
+      <div class="panel" style="margin-top:8px">
+        <div class="row">
+          <input id="inp" type="text" autocomplete="off" spellcheck="false" placeholder="試す文字列">
+          <button id="bStep" class="primary">1 文字すすむ</button>
+          <button id="bAll">最後まで</button>
+          <button id="bReset">最初から</button>
+        </div>
+        <div id="tape" class="tape" style="margin-top:10px"></div>
+        <div id="verdict" class="verdict wait"></div>
+      </div>
+    </div>
+    <div>
+      <h2 style="margin-top:0">DFA（部分集合構成）</h2>
+      <svg id="dfa" class="diagram" viewBox="0 0 640 380"></svg>
+      <p class="small" id="count"></p>
+      <h2>まとめて試す</h2>
+      <p class="small muted" style="margin-top:-6px">1 行に 1 つ。右の「JS」は、ブラウザに入っている本物の正規表現エンジンの答え（答え合わせ用）。空の行は空の文字列。</p>
+      <textarea id="many">a
+abcb
+ac
+b
+abca
+</textarea>
+      <div id="manyOut"></div>
+    </div>
+  </div>
+
+  <div class="panel explain" style="margin-top:14px">
+    <p><b>グルシコフの構成</b>: パターンの文字に、左から番号をふる（a(b|c)* なら a1, b2, c3）。それぞれを NFA の状態にして、「この文字の次に来てよい文字」へ矢印を引く。矢印の文字は行き先の文字。たとえば a(b|c)* では、a1 の次に来てよいのは b2 か c3、b2 の次も b2 か c3。最後の文字になってよい状態が二重丸。</p>
+    <p>こうして作る NFA は、パターンの文字数 + 1 個の状態しか使わない。それを DFA に直すと、状態の数は増えることも減ることもある。(a|b)*a(a|b)(a|b) の (a|b) を 1 つずつ増やすと、DFA はおよそ倍々に増えていく（NFA は 2 つずつ）。</p>
+  </div>
+
+  <footer><a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a></footer>
+</main>
+
+<script src="assets/automata.js"></script>
+<script>
+const EXAMPLES = ["a(b|c)*", "(ab)*", "a*b*", "(a|b)*abb", "(0|1)*1(0|1)", "1(01)*0?", "(a|b)*a(a|b)(a|b)", "(1(01*0)*1|0)*"];
+const $ = (id) => document.getElementById(id);
+
+// ---- 正規表現 → 構文木 ----
+function parse(src) {
+  let i = 0, pos = 0;
+  const syms = [];   // 位置ごとの文字
+  const peek = () => src[i];
+  function alt() {
+    let a = cat();
+    while (peek() === "|") { i++; a = { t: "alt", a, b: cat() }; }
+    return a;
+  }
+  function cat() {
+    let a = null;
+    while (i < src.length && peek() !== "|" && peek() !== ")") {
+      const r = rep();
+      a = a ? { t: "cat", a, b: r } : r;
+    }
+    return a || { t: "eps" };
+  }
+  function rep() {
+    let a = atom();
+    while ("*+?".includes(peek()) && i < src.length) {
+      const op = src[i++];
+      a = { t: op === "*" ? "star" : op === "+" ? "plus" : "opt", a };
+    }
+    return a;
+  }
+  function atom() {
+    const c = peek();
+    if (c === "(") {
+      i++; const a = alt();
+      if (peek() !== ")") throw new Error(`${i + 1} 文字目: ) が足りない`);
+      i++; return a;
+    }
+    if (c === undefined) throw new Error("パターンが途中で終わっている");
+    if ("*+?".includes(c)) throw new Error(`${i + 1} 文字目: 「${c}」の前に、くり返すものが無い`);
+    if (c === ")") throw new Error(`${i + 1} 文字目: ( が無いのに ) がある`);
+    if (!/^[A-Za-z0-9]$/.test(c)) throw new Error(`${i + 1} 文字目: 「${c}」は使えない（英数字だけ）`);
+    i++; pos++; syms[pos] = c;
+    return { t: "sym", c, p: pos };
+  }
+  const tree = alt();
+  if (i < src.length) throw new Error(`${i + 1} 文字目: 「${src[i]}」が余っている`);
+  return { tree, syms };
+}
+
+// ---- グルシコフの構成 ----
+function glushkov(src) {
+  const { tree, syms } = parse(src);
+  const follow = {};
+  for (let p = 1; p < syms.length; p++) follow[p] = new Set();
+  const U = (x, y) => new Set([...x, ...y]);
+  function go(n) {
+    switch (n.t) {
+      case "eps": return { e: true, f: new Set(), l: new Set() };
+      case "sym": return { e: false, f: new Set([n.p]), l: new Set([n.p]) };
+      case "alt": { const a = go(n.a), b = go(n.b); return { e: a.e || b.e, f: U(a.f, b.f), l: U(a.l, b.l) }; }
+      case "cat": {
+        const a = go(n.a), b = go(n.b);
+        for (const p of a.l) for (const q of b.f) follow[p].add(q);
+        return { e: a.e && b.e, f: a.e ? U(a.f, b.f) : a.f, l: b.e ? U(a.l, b.l) : b.l };
+      }
+      case "star": case "plus": {
+        const a = go(n.a);
+        for (const p of a.l) for (const q of a.f) follow[p].add(q);
+        return { e: n.t === "star" ? true : a.e, f: a.f, l: a.l };
+      }
+      case "opt": { const a = go(n.a); return { e: true, f: a.f, l: a.l }; }
+    }
+  }
+  const r = go(tree);
+  const name = (p) => syms[p] + p;
+  const alphabet = [...new Set(syms.filter(Boolean))].sort();
+  const states = ["S", ...syms.map((c, p) => p ? name(p) : null).filter(Boolean)];
+  const delta = {};
+  for (const q of states) delta[q] = {};
+  const add = (from, p) => { const a = syms[p]; (delta[from][a] = delta[from][a] || []).push(name(p)); };
+  for (const p of r.f) add("S", p);
+  for (let p = 1; p < syms.length; p++) for (const q of follow[p]) add(name(p), q);
+  const accept = [...r.l].map(name);
+  if (r.e) accept.push("S");
+  return { states, alphabet: alphabet.length ? alphabet : ["a"], start: "S", accept, delta };
+}
+
+// ---- 画面 ----
+let N = null, D = null, i = 0;
+EXAMPLES.forEach(s => {
+  const c = document.createElement("span"); c.className = "chip"; c.textContent = s;
+  c.onclick = () => { $("re").value = s; build(); }; $("exs").appendChild(c);
+});
+
+function build() {
+  try {
+    N = glushkov($("re").value);
+    D = Automata.subsetConstruction(N);
+    // DFA の状態名（NFA の状態名をつなげたもの）は長いので、番号に付け替える
+    const ren = {}; D.states.forEach((q, k) => ren[q] = q === "∅" ? "∅" : "d" + k);
+    D.labels = {}; D.states.forEach(q => D.labels[q] = ren[q]);
+    $("reErr").textContent = "";
+    $("count").textContent = `NFA ${N.states.length} 状態 → DFA ${D.states.length} 状態` +
+      (D.states.includes("∅") ? "（∅ は、もうどうやっても合わない「ゴミ箱」）" : "");
+  } catch (e) {
+    $("reErr").textContent = e.message; return;
+  }
+  i = 0; draw(); many();
+}
+
+function draw() {
+  if (!N) return;
+  const s = Array.from($("inp").value);
+  if (i > s.length) i = s.length;
+  let set = new Set([N.start]), edges = [], dead = false;
+  const sets = [set];
+  for (let k = 0; k < i; k++) {
+    edges = [...set].flatMap(q => ((N.delta[q] || {})[s[k]] || []).map(t => [q, s[k], t]));
+    set = Automata.nfaStep(N, set, s[k]); sets.push(set);
+  }
+  Automata.render($("nfa"), N, { activeSet: set, edges });
+  const nm = (S) => S.size === 0 ? "∅" : N.states.filter(q => S.has(q)).join("");
+  const prev = i > 0 ? nm(sets[sets.length - 2]) : null;
+  Automata.render($("dfa"), D, { active: nm(set), edge: prev && D.delta[prev] ? [prev, s[i - 1]] : null });
+  const tape = $("tape"); tape.innerHTML = "";
+  if (!s.length) tape.innerHTML = '<span class="empty">空の文字列</span>';
+  s.forEach((ch, k) => { const c = document.createElement("div"); c.className = "cell" + (k < i ? " done" : "") + (k === i ? " cur" : ""); c.textContent = ch; tape.appendChild(c); });
+  const v = $("verdict");
+  if (i < s.length) { v.className = "verdict wait"; v.textContent = `いる所: {${[...set].join(", ")}}　次は「${s[i]}」`; }
+  else {
+    const ok = [...set].some(q => N.accept.includes(q));
+    v.className = "verdict " + (ok ? "ok" : "ng");
+    v.textContent = ok ? "パターンに合う（OK）" : (set.size === 0 ? "合わない（途中で分身が全滅）" : "合わない（最後に二重丸にいない）");
+  }
+  $("bStep").disabled = $("bAll").disabled = i >= s.length;
+}
+
+function many() {
+  if (!N) return;
+  let js = null;
+  try { js = new RegExp("^(?:" + $("re").value + ")$"); } catch (e) { js = null; }
+  const lines = $("many").value.split("\n");
+  if (lines.length && lines[lines.length - 1] === "") lines.pop();
+  let h = '<table class="delta res"><tr><th>文字列</th><th>オートマトン</th><th>JS</th></tr>';
+  for (const s of lines) {
+    let set = new Set([N.start]);
+    for (const ch of s) set = Automata.nfaStep(N, set, ch);
+    const ok = [...set].some(q => N.accept.includes(q));
+    const j = js ? js.test(s) : null;
+    h += `<tr><td>${s === "" ? "（空）" : s}</td><td style="color:${ok ? "var(--ok)" : "var(--ng)"}">${ok ? "OK" : "×"}</td>` +
+      `<td>${j === null ? "—" : (j === ok ? "同じ" : "<b style='color:var(--ng)'>ちがう</b>")}</td></tr>`;
+  }
+  $("manyOut").innerHTML = h + "</table>";
+}
+
+$("re").oninput = build;
+$("inp").oninput = () => { i = 0; draw(); };
+$("many").oninput = many;
+$("bStep").onclick = () => { i++; draw(); };
+$("bAll").onclick = () => { i = 1e9; draw(); };
+$("bReset").onclick = () => { i = 0; draw(); };
+$("inp").value = "abcb";
+build();
+</script>
+</body>
+</html>

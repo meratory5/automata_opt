@@ -10,6 +10,7 @@
 | [DFA を動かす](https://meratory5.github.io/automata_opt/dfa.html) | 6 つの例（1 が偶数個、改札、ab を含む、末尾 01、2 進数で 3 の倍数、150 円の自販機）に文字列を読ませ、1 文字ずつ状態が移るのを見る。遷移表、受理される言葉の一覧つき。<kbd>→</kbd> で 1 文字進む |
 | [DFA パズル](https://meratory5.github.io/automata_opt/puzzle.html) | 9 問＋おまけ 1 問（作れない問題）。遷移表を埋めて機械を作り、長さ 8 までの全文字列で答え合わせ。解けた問題はブラウザ（localStorage）に保存 |
 | [NFA](https://meratory5.github.io/automata_opt/nfa.html) | 分身する機械 NFA（3 例）を動かし、同時に、部分集合構成で直した DFA の上でも同じ所が光る。「後ろから 3 文字目が 1」で 4 状態 → 8 状態に増える |
+| [正規表現](https://meratory5.github.io/automata_opt/regex.html) | 正規表現（`| * + ? ( )`、英数字）を入れると、グルシコフの構成で ε なしの NFA にし、部分集合構成で DFA にして描く。1 文字ずつ動かせる。まとめて試す欄は、ブラウザの RegExp の答えと突き合わせる |
 | [線形計画](https://meratory5.github.io/automata_opt/lp.html) | パン屋の LP を平面の図で。利益の線、答えが角になること、シンプレックス法で角をたどる動き、整数計画とのちがい |
 
 ## 決まったこと
@@ -32,9 +33,11 @@ automata_opt/
 │   ├── dfa.html          DFA を動かす
 │   ├── puzzle.html       DFA パズル（問題は中の PUZZLES 配列。答えの例は sol）
 │   ├── nfa.html          NFA と部分集合構成
+│   ├── regex.html        正規表現 → NFA（グルシコフ）→ DFA
 │   ├── lp.html           線形計画
 │   └── assets/
 │       ├── automata.js   DFA の計算（run / accepts / allStrings）、NFA（nfaStep / subsetConstruction）、状態図の SVG 描画（render。NFA の複数の行き先・光る状態の集合にも対応）
+│       ├── nav.js        上のメニュー（ページを足したら PAGES に 1 行）
 │       └── style.css
 ├── automata/             オートマトン: 解説 README.md と dfa.py
 ├── optimization/         最適化: 解説 README.md と lp2d.py
@@ -56,6 +59,8 @@ python -m pytest tests
 
 - パズル 9 問の答えの例が、どれも判定で「正解」になる（ブラウザで全問流した）
 - NFA 3 例と、部分集合構成で作った DFA が、長さ 9 までの全文字列で同じ答えを出す（ブラウザで確かめた）。DFA の状態数は 4・8・5
+- 正規表現 17 個（ページの例 8 個と、`a?`・`(a|)b`・`(a*)*`・`(ab|a)(bc|c)` などの変わった形 9 個）で、グルシコフの NFA・それを直した DFA・ブラウザの RegExp の 3 つが、長さ 7 までの全文字列で同じ答えを出した。`(a|b)*a(a|b)^k` の DFA は k=1..5 で 5, 9, 17, 33, 65 状態（ほぼ倍々）
+- JS の RegExp は `a**` を受け付けない（Nothing to repeat）が、このページは `(a*)*` と同じに扱う
 - LP の答え: 最初の設定で (2, 6) 利益 36、作業時間 14 で (4.4, 4.8) 利益 37.2／整数なら (4, 5) 利益 37。Web 版と Python 版で一致
 - pytest 7 本が通る（DFA 5 つを長さ 8〜10 までの全文字列で、条件と突き合わせ）
 - スマホ幅（375px）: パズルのページは確かめて直した（一覧を横並びに、2 列を 1 列に）。DFA・LP のページのスマホ幅は未確認
@@ -69,6 +74,6 @@ python -m pytest tests
 
 | 項目 | 状態 |
 |---|---|
-| 次の単元の順番 | 未定。候補（各フォルダの README の「次にやること」）: 正規表現、DFA の最小化／シンプレックス法の表、双対、最短路・ナップサック |
+| 次の単元の順番 | 未定。候補（各フォルダの README の「次にやること」）: DFA の最小化／シンプレックス法の表、双対、最短路・ナップサック |
 | スライド（liveslides）を作るか | 未定 |
 | 教科書・参考書を決めるか | 未定 |

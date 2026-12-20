@@ -7,15 +7,8 @@
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="index.html">automata_opt</a>
-  <nav>
-    <a href="dfa.html" class="here">DFA を動かす</a>
-    <a href="puzzle.html">DFA パズル</a>
-    <a href="nfa.html">NFA</a>
-    <a href="lp.html">線形計画</a>
-  </nav>
-</header>
+<header class="top" data-here="dfa"></header>
+<script src="assets/nav.js"></script>
 <main>
   <h1>DFA を動かす</h1>
   <p class="lead">文字列を 1 文字ずつ読ませて、機械が状態を移っていく様子を見る。最後に二重丸の状態にいれば「受理」（OK）、それ以外なら「はじく」。</p>
