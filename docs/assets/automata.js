@@ -84,6 +84,15 @@
   }
 
   // svg: <svg> 要素。opts: { active: 状態名, edge: [from, sym], visited: Set, width, height }
+  // ラベルを書く。dfa.labelLines が true なら、記号ごとに 1 行ずつ（up=true なら上へ積む）
+  function label(parent, x, y, syms, cls, lines, up) {
+    if (!lines || syms.length === 1) {
+      const t = el("text", { x, y, class: cls }, parent); t.textContent = syms.join(","); return;
+    }
+    const lh = 15, y0 = up ? y - (syms.length - 1) * lh : y - (syms.length - 1) * lh / 2;
+    syms.forEach((s, k) => { const t = el("text", { x, y: y0 + k * lh, class: cls }, parent); t.textContent = s; });
+  }
+
   function render(svg, dfa, opts) {
     opts = opts || {};
     // 最初の viewBox を「配置に使う大きさ」として覚えておく（描いた後で viewBox を中身に合わせて詰めるため）
@@ -130,7 +139,6 @@
         dfa.delta[g.from][opts.edge[1]] === g.to) ||
         (opts.edges && opts.edges.some(e => e[0] === g.from && e[2] === g.to && g.syms.includes(e[1])));
       const cls = "edge" + (on ? " on" : "");
-      const label = g.syms.join(",");
       const [x1, y1] = pos[g.from];
       if (g.from === g.to) {
         const d = loopDir[g.from] || "up";
@@ -140,8 +148,7 @@
         const ex = x1 + R * Math.cos(a2), ey = y1 + R * Math.sin(a2);
         el("path", { d: `M${sx},${sy} C${x1 - 38},${y1 + s * 78} ${x1 + 38},${y1 + s * 78} ${ex},${ey}`,
           class: cls, "marker-end": mid(on) }, gEdges);
-        const t = el("text", { x: x1, y: y1 + s * 68 + (s > 0 ? 10 : 0), class: "elabel" + (on ? " on" : "") }, gEdges);
-        t.textContent = label;
+        label(gEdges, x1, y1 + s * 68 + (s > 0 ? 10 : 0), g.syms, "elabel" + (on ? " on" : ""), dfa.labelLines, s < 0);
         continue;
       }
       const [x2, y2] = pos[g.to];
@@ -166,8 +173,7 @@
       // ラベルは曲線の真ん中から、外側へ少しずらす
       const mx = 0.25 * x1 + 0.5 * cx + 0.25 * x2, my = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
       const off = reverse ? 12 : 12;
-      const t = el("text", { x: mx - uy * off, y: my + ux * off + 4, class: "elabel" + (on ? " on" : "") }, gEdges);
-      t.textContent = label;
+      label(gEdges, mx - uy * off, my + ux * off + 4, g.syms, "elabel" + (on ? " on" : ""), dfa.labelLines, false);
     }
 
     // 開始の矢印
@@ -198,6 +204,8 @@
       if (b.width > 0) {
         const pad = 18;
         let x = b.x - pad, y = b.y - pad, w = b.width + 2 * pad, h = b.height + 2 * pad;
+        // 状態が少ないと拡大されすぎるので、幅に下限をつける
+        if (w < 460) { x -= (460 - w) / 2; w = 460; }
         const minH = w * 0.38;
         if (h < minH) { y -= (minH - h) / 2; h = minH; }
         svg.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);

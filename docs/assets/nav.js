@@ -7,6 +7,7 @@
     ["nfa", "nfa.html", "NFA"],
     ["regex", "regex.html", "正規表現"],
     ["minimize", "minimize.html", "最小化"],
+    ["pda", "pda.html", "スタック"],
     ["turing", "turing.html", "チューリング機械"],
     ["cellular", "cellular.html", "セル・オートマトン"],
     ["lp", "lp.html", "線形計画"],

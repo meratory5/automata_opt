@@ -26,7 +26,7 @@ header.top {
   padding: 10px 20px; display: flex; gap: 18px; align-items: baseline; flex-wrap: wrap;
 }
 header.top .brand { font-weight: 700; text-decoration: none; color: var(--fg); }
-header.top nav a { margin-right: 14px; text-decoration: none; color: var(--muted); }
+header.top nav a { margin-right: 11px; text-decoration: none; color: var(--muted); font-size: 14px; white-space: nowrap; }
 header.top nav a.here { color: var(--fg); font-weight: 600; }
 main { max-width: 1060px; margin: 0 auto; padding: 22px 20px 60px; }
 h1 { font-size: 1.6rem; margin: 0.2em 0 0.3em; }

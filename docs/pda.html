@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>スタックつきオートマトン — automata_opt</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .stackwrap { display: flex; gap: 18px; align-items: flex-end; }
+  .stack { display: flex; flex-direction: column; gap: 3px; min-width: 56px; padding: 6px; border: 2px solid #3a3f46; border-top: none; border-radius: 0 0 8px 8px; min-height: 60px; justify-content: flex-end; }
+  .stack div { font: 20px var(--mono); text-align: center; border: 1px solid var(--line); border-radius: 4px; background: #fff; padding: 2px 0; }
+  .stack div.top { border: 2px solid var(--accent); background: var(--accent-soft); }
+  .stack div.bottom { color: var(--muted); }
+  table.prules td, table.prules th { padding: 3px 9px; font-family: var(--mono); }
+  table.prules tr.on td { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+  .hier td, .hier th { padding: 4px 10px; }
+</style>
+</head>
+<body>
+<header class="top" data-here="pda"></header>
+<script src="assets/nav.js"></script>
+<main>
+  <h1>スタックつきオートマトン — 皿の山を 1 つ持った機械</h1>
+  <p class="lead">DFA に「スタック」（皿の山。いちばん上にだけ載せたり取ったりできる）を 1 つ持たせた機械。山の高さで数を覚えられるので、DFA にできなかった「括弧の対応」や aⁿbⁿ が判定できる。</p>
+
+  <div class="row" style="margin-bottom:12px">
+    <label for="ex">例:</label><select id="ex"></select>
+  </div>
+
+  <div class="grid2">
+    <div>
+      <svg id="dg" class="diagram" viewBox="0 0 640 300"></svg>
+      <div class="panel" style="margin-top:12px">
+        <div class="row">
+          <input id="inp" type="text" autocomplete="off" spellcheck="false">
+          <button id="bStep" class="primary">1 手すすむ</button>
+          <button id="bPlay">自動で</button>
+          <button id="bAll">最後まで</button>
+          <button id="bReset">最初から</button>
+        </div>
+        <div class="row small muted" style="margin-top:6px"><span>試す:</span><div id="tries" class="chips"></div></div>
+        <div class="stackwrap" style="margin-top:12px">
+          <div>
+            <div class="small muted">スタック（上が今の「いちばん上」）</div>
+            <div class="stack" id="stack"></div>
+          </div>
+          <div style="flex:1">
+            <div class="small muted">入力</div>
+            <div id="tape" class="tape"></div>
+            <div style="margin-top:8px">状態 <b id="state"></b></div>
+          </div>
+        </div>
+        <div id="verdict" class="verdict wait"></div>
+      </div>
+    </div>
+    <div>
+      <div class="panel explain" id="explain"></div>
+      <h2>規則</h2>
+      <div id="rules"></div>
+      <p class="small muted">「状態・読む文字・山のいちばん上」が合う規則を使い、上の 1 枚を取って「積む」の列の文字を積む（左がいちばん上になる）。「—」は何も積まない（取るだけ）。「読む」が ε の規則は文字を読まずに動く（合う規則がほかに無いときだけ使う）。Z は山の底の印。入力を読み終えて二重丸の状態にいれば受理。</p>
+    </div>
+  </div>
+
+  <h2>機械の強さの階段（チョムスキー階層）</h2>
+  <table class="delta hier">
+    <tr><th>機械</th><th>覚えられるもの</th><th>できる例</th><th>できない例</th></tr>
+    <tr><td><a href="dfa.html">有限オートマトン</a>（DFA・NFA）</td><td>状態だけ（有限）</td><td>1 が偶数個、ab を含む、<a href="regex.html">正規表現</a></td><td>aⁿbⁿ、括弧の対応</td></tr>
+    <tr><td>スタックつきオートマトン（このページ）</td><td>状態 ＋ スタック 1 本</td><td>aⁿbⁿ、括弧の対応、回文</td><td>aⁿbⁿcⁿ</td></tr>
+    <tr><td><a href="turing.html">チューリング機械</a></td><td>状態 ＋ 自由に読み書きできるテープ</td><td>aⁿbⁿcⁿ、コンピュータにできる計算は全部（と考えられている）</td><td>停止問題</td></tr>
+  </table>
+  <p class="small muted">スタックつきオートマトンで判定できる言葉は「文脈自由言語」と呼ばれ、プログラミング言語の文法（括弧や if の入れ子）を表すのに使われる。aⁿbⁿcⁿ ができないのは、スタック 1 本では a の数を b と比べた時点で使い切ってしまい、c と比べる分が残らないから（直感的な説明。きちんとした証明は文脈自由言語のポンピング補題を使う）。</p>
+
+  <footer>このページの機械は「決定的」（いつも使える規則が 1 つ）なものだけ。回文を一般に（真ん中の印なしで）判定するには、真ん中を当て推量する非決定的な機械が要る。<br><a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a></footer>
+</main>
+
+<script src="assets/automata.js"></script>
+<script>
+// 規則: [状態, 読む（"" は ε）, 山の上, 次の状態, 積む（左がいちばん上。"" は取るだけ）]
+const EXAMPLES = [
+  {
+    name: "括弧の対応", states: ["q", "F"], start: "q", accept: ["F"], alphabet: ["(", ")"],
+    rules: [["q", "(", "Z", "q", "(Z"], ["q", "(", "(", "q", "(("], ["q", ")", "(", "q", ""], ["q", "", "Z", "F", "Z"]],
+    pos: { q: [200, 170], F: [450, 170] },
+    tries: ["(())()", "(()", "())(", "((()))", "", ")("],
+    test: s => { let d = 0; for (const c of s) { d += c === "(" ? 1 : -1; if (d < 0) return false; } return d === 0; },
+    explain: `<p><b>( と ) がきちんと対応しているか。</b> 例: (())() は OK、(() や ())( はダメ。</p>
+      <p>( を読んだら山に ( を積む。) を読んだら山から ( を 1 枚取る。取る ( が無ければ（底の Z が見えていれば）対応していない。最後に山が底だけになっていれば OK。</p>
+      <p>入れ子はいくらでも深くできるので、DFA（覚えられる数が有限）にはできない。</p>`,
+  },
+  {
+    name: "aⁿbⁿ（a の後に同じ数の b）", states: ["p", "r", "F"], start: "p", accept: ["F"], alphabet: ["a", "b"],
+    rules: [["p", "a", "Z", "p", "AZ"], ["p", "a", "A", "p", "AA"], ["p", "b", "A", "r", ""], ["r", "b", "A", "r", ""],
+            ["r", "", "Z", "F", "Z"], ["p", "", "Z", "F", "Z"]],
+    pos: { p: [150, 200], r: [330, 200], F: [510, 200] },
+    tries: ["aaabbb", "aabbb", "abab", "ab", "", "ba"],
+    test: s => { const n = s.length / 2; return s === "a".repeat(n) + "b".repeat(n); },
+    explain: `<p><b>a が n 個のあとに b が n 個。</b> DFA パズルの「おまけ」で作れなかった言葉の仲間。</p>
+      <p>a を読むたびに A を積み、b を読むたびに A を 1 枚取る。b の途中で a が来たら（状態 r に a の規則が無いので）止まってはじく。読み終えて山が底だけなら同じ数。</p>
+      <p><a href="turing.html">チューリング機械</a>でも同じことをしたが、こちらはテープを行ったり来たりせず、左から 1 回読むだけで済む。</p>`,
+  },
+  {
+    name: "真ん中に c がある回文（w c wᴿ）", states: ["p", "r", "F"], start: "p", accept: ["F"], alphabet: ["a", "b", "c"],
+    rules: [["p", "a", "Z", "p", "aZ"], ["p", "a", "a", "p", "aa"], ["p", "a", "b", "p", "ab"],
+            ["p", "b", "Z", "p", "bZ"], ["p", "b", "a", "p", "ba"], ["p", "b", "b", "p", "bb"],
+            ["p", "c", "Z", "r", "Z"], ["p", "c", "a", "r", "a"], ["p", "c", "b", "r", "b"],
+            ["r", "a", "a", "r", ""], ["r", "b", "b", "r", ""], ["r", "", "Z", "F", "Z"]],
+    pos: { p: [150, 200], r: [330, 200], F: [510, 200] },
+    tries: ["abcba", "abbcbba", "abcab", "c", "aacaa", "abc"],
+    test: s => { const k = s.indexOf("c"); if (k < 0 || s.indexOf("c", k + 1) >= 0) return false; return s.slice(0, k) === [...s.slice(k + 1)].reverse().join(""); },
+    explain: `<p><b>c の左と右が鏡写しになっているか。</b> 例: abcba、abbcbba。</p>
+      <p>c までは読んだ文字をそのまま積む。c の後は、読んだ文字と山のいちばん上が同じなら 1 枚取る。山は「最後に積んだものから出てくる」ので、ちょうど逆順に比べられる。</p>`,
+  },
+];
+
+const $ = (id) => document.getElementById(id);
+let M = EXAMPLES[0], i, state, stack, history, timer = null, lastRule = -1, dead = false;
+EXAMPLES.forEach((e, k) => { const o = document.createElement("option"); o.value = k; o.textContent = e.name; $("ex").appendChild(o); });
+
+function pick(sym) {
+  const top = stack[stack.length - 1];
+  if (sym !== undefined) { const k = M.rules.findIndex(r => r[0] === state && r[1] === sym && r[2] === top); if (k >= 0) return k; }
+  return M.rules.findIndex(r => r[0] === state && r[1] === "" && r[2] === top);
+}
+function apply(k) {
+  const r = M.rules[k];
+  stack.pop();
+  for (const ch of [...r[4]].reverse()) stack.push(ch);
+  state = r[3];
+  if (r[1] !== "") i++;
+  lastRule = k;
+}
+function finished(s) { return dead || (i >= s.length && (M.accept.includes(state) || pick(undefined) < 0)); }
+
+function setExample(k) {
+  M = EXAMPLES[k]; $("ex").value = k; $("explain").innerHTML = M.explain;
+  $("inp").value = M.tries[0];
+  const t = $("tries"); t.innerHTML = "";
+  for (const s of M.tries) { const c = document.createElement("span"); c.className = "chip"; c.textContent = s === "" ? "（空）" : s; c.onclick = () => { $("inp").value = s; reset(); }; t.appendChild(c); }
+  reset();
+}
+function reset() { stop(); i = 0; state = M.start; stack = ["Z"]; dead = false; lastRule = -1; draw(); }
+function stop() { if (timer) { clearInterval(timer); timer = null; } $("bPlay").textContent = "自動で"; }
+
+function diagram() {
+  // 規則を「読む, 上 / 積む」のラベルにして、DFA の描画を借りる
+  const labels = [], delta = {};
+  for (const q of M.states) delta[q] = {};
+  M.rules.forEach((r, k) => { const lb = `${r[1] || "ε"},${r[2]}/${r[4] || "—"}`; labels.push(lb); (delta[r[0]][lb] = r[3]); });
+  return { states: M.states, alphabet: labels, start: M.start, accept: M.accept, delta, pos: M.pos, labelLines: true };
+}
+
+function draw() {
+  const s = Array.from($("inp").value);
+  const D = diagram();
+  const r = lastRule >= 0 ? M.rules[lastRule] : null;
+  Automata.render($("dg"), D, { active: dead ? null : state, edge: r ? [r[0], `${r[1] || "ε"},${r[2]}/${r[4] || "—"}`] : null });
+  // 山
+  $("stack").innerHTML = stack.slice().reverse().map((c, k) => `<div class="${k === 0 ? "top" : ""} ${c === "Z" ? "bottom" : ""}">${c}</div>`).join("");
+  // 入力
+  const tape = $("tape"); tape.innerHTML = s.length ? "" : '<span class="empty">空の文字列</span>';
+  s.forEach((ch, k) => { const c = document.createElement("div"); c.className = "cell" + (k < i ? " done" : "") + (k === i && !dead ? " cur" : "") + (dead && k === i ? " bad" : ""); c.textContent = ch; tape.appendChild(c); });
+  $("state").textContent = state;
+  // 規則表
+  const nxt = finished(s) ? -1 : pick(s[i]);
+  let h = '<table class="delta prules"><tr><th>状態</th><th>読む</th><th>山の上</th><th>次</th><th>積む</th></tr>';
+  M.rules.forEach((r, k) => { h += `<tr class="${k === nxt ? "on" : ""}"><td>${r[0]}</td><td>${r[1] || "ε"}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4] || "—"}</td></tr>`; });
+  $("rules").innerHTML = h + "</table>";
+  const v = $("verdict");
+  if (finished(s)) {
+    const ok = !dead && i >= s.length && M.accept.includes(state);
+    v.className = "verdict " + (ok ? "ok" : "ng");
+    v.textContent = ok ? "受理（OK）" : dead ? `はじく — 状態 ${state}・読む「${s[i] ?? "（終わり）"}」・山の上 ${stack[stack.length - 1]} に合う規則が無い` : "はじく — 読み終えたが二重丸の状態にいない";
+  } else { v.className = "verdict wait"; v.textContent = nxt >= 0 ? `次: 規則「${M.rules[nxt][0]}, ${M.rules[nxt][1] || "ε"}, ${M.rules[nxt][2]} → ${M.rules[nxt][3]}, ${M.rules[nxt][4] || "—"}」` : ""; }
+  $("bStep").disabled = $("bAll").disabled = finished(s);
+}
+function step() { const s = Array.from($("inp").value); if (!finished(s)) { const k = pick(s[i]); if (k < 0) dead = true; else apply(k); } draw(); if (finished(s)) stop(); }
+
+$("ex").onchange = (e) => setExample(+e.target.value);
+$("inp").oninput = reset;
+$("bStep").onclick = () => { stop(); step(); };
+$("bAll").onclick = () => { stop(); const s = Array.from($("inp").value); let g = 0; while (!finished(s) && g++ < 1000) { const k = pick(s[i]); if (k < 0) dead = true; else apply(k); } draw(); };
+$("bReset").onclick = reset;
+$("bPlay").onclick = () => { if (timer) { stop(); return; } $("bPlay").textContent = "止める"; timer = setInterval(step, 650); };
+setExample(0);
+</script>
+</body>
+</html>
