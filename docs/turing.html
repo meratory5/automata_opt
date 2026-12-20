@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>チューリング機械 — automata_opt</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .ttape { display: flex; justify-content: center; gap: 3px; font: 22px var(--mono); margin: 10px 0 4px; overflow: hidden; }
+  .ttape div { width: 34px; height: 42px; flex: none; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+  .ttape div.blank { color: #c8c3b9; }
+  .ttape div.head { border: 3px solid var(--accent); background: var(--accent-soft); }
+  .headmark { text-align: center; font-size: 13px; color: var(--accent); font-weight: 700; }
+  table.rules td, table.rules th { padding: 3px 10px; font-family: var(--mono); }
+  table.rules tr.on td { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+  .stbox { font-size: 1.2rem; font-weight: 700; }
+</style>
+</head>
+<body>
+<header class="top" data-here="turing"></header>
+<script src="assets/nav.js"></script>
+<main>
+  <h1>チューリング機械 — いちばん単純な「計算機」</h1>
+  <p class="lead">左右に無限に続くテープと、1 マスずつ読み書きして左右に動くヘッド。規則は「状態 q でこの文字を読んだら、これを書いて、右（左）へ動いて、状態 q' になる」だけ。これだけで、コンピュータにできる計算は全部できる、と考えられている。</p>
+
+  <div class="row" style="margin-bottom:12px">
+    <label for="ex">例:</label><select id="ex"></select>
+  </div>
+
+  <div class="grid2">
+    <div>
+      <div class="panel">
+        <div class="row">
+          <span class="small">入力:</span>
+          <input id="inp" type="text" autocomplete="off" spellcheck="false">
+          <span class="small muted" id="inpHint"></span>
+        </div>
+        <div class="row small muted" style="margin-top:6px"><span>試す:</span><div id="tries" class="chips"></div></div>
+        <div class="headmark">▼ ヘッド</div>
+        <div class="ttape" id="tape"></div>
+        <div class="row" style="justify-content:space-between; margin-top:8px">
+          <div>状態 <span class="stbox" id="state"></span></div>
+          <div class="muted small" id="steps"></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button id="bStep" class="primary">1 手すすむ</button>
+          <button id="bPlay">自動で</button>
+          <button id="bAll">止まるまで</button>
+          <button id="bReset">最初から</button>
+          <label class="small">速さ <input id="speed" type="range" min="1" max="10" value="5"></label>
+        </div>
+        <div id="verdict" class="verdict wait"></div>
+      </div>
+      <div class="panel explain" id="explain" style="margin-top:12px"></div>
+    </div>
+    <div>
+      <h2 style="margin-top:0">規則</h2>
+      <div id="rules"></div>
+      <p class="small muted">「_」は空白（何も書いていないマス）。R は右、L は左、N は動かない。規則が無い組み合わせに来たら、そこで止まって「はじく」。</p>
+      <div class="panel explain small" style="margin-top:12px">
+        <p><b>有限オートマトンとのちがい</b>: DFA は文字列を左から 1 回読むだけで、書くことはできない。チューリング機械は<b>テープに書けて、戻って読み直せる</b>。だから「a と b が同じ数」（DFA には作れなかった）も、a と b を 1 つずつ消し込んで確かめられる。</p>
+        <p><b>止まらないこともある</b>: 規則によっては永遠に動き続ける。どんな機械と入力についても「止まるかどうか」を必ず正しく答える方法は存在しない（停止問題、チューリング 1936）。</p>
+      </div>
+    </div>
+  </div>
+
+  <footer><a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a></footer>
+</main>
+
+<script>
+// 規則: [状態, 読む, 書く, 動き, 次の状態]
+const EXAMPLES = [
+  {
+    name: "2 進数に 1 を足す", blank: "_", start: "右へ", halt: { "終わり": "done" },
+    rules: [
+      ["右へ", "0", "0", "R", "右へ"], ["右へ", "1", "1", "R", "右へ"], ["右へ", "_", "_", "L", "繰り上げ"],
+      ["繰り上げ", "1", "0", "L", "繰り上げ"], ["繰り上げ", "0", "1", "N", "終わり"], ["繰り上げ", "_", "1", "N", "終わり"],
+    ],
+    input: "1011", tries: ["1011", "111", "0", "1001111"], hint: "0 と 1",
+    explain: `<p><b>2 進数に 1 を足す。</b> 1011（11）→ 1100（12）。</p>
+      <p>まず右端まで行く。そこから左へ、1 を 0 に変えながら（繰り上がり）進み、最初の 0（か空白）を 1 にして終わり。筆算と同じ。</p>`,
+  },
+  {
+    name: "回文かどうか", blank: "_", start: "最初", halt: { "受理": "ok", "拒否": "ng" },
+    rules: [
+      ["最初", "a", "_", "R", "a を運ぶ"], ["最初", "b", "_", "R", "b を運ぶ"], ["最初", "_", "_", "N", "受理"],
+      ["a を運ぶ", "a", "a", "R", "a を運ぶ"], ["a を運ぶ", "b", "b", "R", "a を運ぶ"], ["a を運ぶ", "_", "_", "L", "右端は a？"],
+      ["b を運ぶ", "a", "a", "R", "b を運ぶ"], ["b を運ぶ", "b", "b", "R", "b を運ぶ"], ["b を運ぶ", "_", "_", "L", "右端は b？"],
+      ["右端は a？", "a", "_", "L", "戻る"], ["右端は a？", "b", "b", "N", "拒否"], ["右端は a？", "_", "_", "N", "受理"],
+      ["右端は b？", "b", "_", "L", "戻る"], ["右端は b？", "a", "a", "N", "拒否"], ["右端は b？", "_", "_", "N", "受理"],
+      ["戻る", "a", "a", "L", "戻る"], ["戻る", "b", "b", "L", "戻る"], ["戻る", "_", "_", "R", "最初"],
+    ],
+    input: "abba", tries: ["abba", "aba", "ab", "abbba", "aab", ""], hint: "a と b",
+    explain: `<p><b>前から読んでも後ろから読んでも同じ（回文）なら受理。</b></p>
+      <p>左端の文字を消して覚え（状態に「a を運ぶ」と持たせる）、右端まで行って同じ文字か確かめて消す。左端に戻ってくり返す。両端を 1 文字ずつ削っていく。</p>`,
+  },
+  {
+    name: "a の後に同じ数の b（aⁿbⁿ）", blank: "_", start: "q0", halt: { "受理": "ok", "拒否": "ng" },
+    rules: [
+      ["q0", "a", "X", "R", "q1"], ["q0", "Y", "Y", "R", "q3"], ["q0", "_", "_", "N", "受理"],
+      ["q1", "a", "a", "R", "q1"], ["q1", "Y", "Y", "R", "q1"], ["q1", "b", "Y", "L", "q2"],
+      ["q2", "a", "a", "L", "q2"], ["q2", "Y", "Y", "L", "q2"], ["q2", "X", "X", "R", "q0"],
+      ["q3", "Y", "Y", "R", "q3"], ["q3", "_", "_", "N", "受理"],
+    ],
+    input: "aaabbb", tries: ["aaabbb", "aabbb", "ab", "abab", "aaab", ""], hint: "a と b",
+    explain: `<p><b>a が n 個のあとに b が n 個（同じ数）なら受理。</b> DFA では作れなかった言葉。</p>
+      <p>左の a を X に変え、右へ行って最初の b を Y に変え、戻る。これをくり返して、a と b を 1 つずつ消し込む。最後に Y だけが残れば同じ数。</p>`,
+  },
+  {
+    name: "ビジービーバー（3 状態）", blank: "0", start: "A", halt: { "停止": "done" },
+    rules: [
+      ["A", "0", "1", "R", "B"], ["A", "1", "1", "R", "停止"],
+      ["B", "0", "0", "R", "C"], ["B", "1", "1", "R", "B"],
+      ["C", "0", "1", "L", "C"], ["C", "1", "1", "L", "A"],
+    ],
+    input: "", tries: [""], hint: "（入力なし。全部 0 から）",
+    explain: `<p><b>状態 3 つ・文字 2 種類（0 と 1）で、空のテープから始めて、止まるまでにできるだけ多くの 1 を書く</b>、という競争（ラドー 1962）。</p>
+      <p>この規則は 14 手で止まり、1 を 6 個書く（このページで数えた）。3 状態ではこの 6 個が最多だと証明されている（リン–ラドー 1965。文献による。このページでは確かめていない）。状態の数が増えると、止まるまでの長さは想像できないほど大きくなり、どこかで「本当に止まるのか」を誰にも決められなくなる。</p>`,
+  },
+];
+
+const $ = (id) => document.getElementById(id);
+let M = EXAMPLES[0], tape, head, state, steps, timer = null, lastRule = null;
+EXAMPLES.forEach((e, k) => { const o = document.createElement("option"); o.value = k; o.textContent = e.name; $("ex").appendChild(o); });
+const LIMIT = 10000;
+
+function setExample(k) {
+  M = EXAMPLES[k]; $("ex").value = k;
+  $("inp").value = M.input; $("inpHint").textContent = M.hint; $("explain").innerHTML = M.explain;
+  const t = $("tries"); t.innerHTML = "";
+  for (const s of M.tries) { const c = document.createElement("span"); c.className = "chip"; c.textContent = s === "" ? "（空）" : s; c.onclick = () => { $("inp").value = s; reset(); }; t.appendChild(c); }
+  reset();
+}
+function reset() {
+  stop();
+  tape = new Map(); Array.from($("inp").value).forEach((ch, i) => tape.set(i, ch));
+  head = 0; state = M.start; steps = 0; lastRule = null; draw();
+}
+const read = () => tape.has(head) ? tape.get(head) : M.blank;
+const halted = () => state in M.halt || state === "__stuck";
+function findRule() { return M.rules.findIndex(r => r[0] === state && r[1] === read()); }
+
+function step() {
+  if (halted()) return false;
+  const k = findRule();
+  if (k < 0) { lastRule = null; state = "__stuck"; return false; }
+  const [, , w, mv, nx] = M.rules[k];
+  if (w === M.blank) tape.delete(head); else tape.set(head, w);
+  head += mv === "R" ? 1 : mv === "L" ? -1 : 0;
+  state = nx; steps++; lastRule = k;
+  return true;
+}
+
+function draw() {
+  const el = $("tape"); el.innerHTML = "";
+  for (let i = head - 9; i <= head + 9; i++) {
+    const c = document.createElement("div");
+    const ch = tape.has(i) ? tape.get(i) : M.blank;
+    c.textContent = ch; c.className = (ch === M.blank ? "blank" : "") + (i === head ? " head" : "");
+    el.appendChild(c);
+  }
+  $("state").textContent = state === "__stuck" ? "（規則なし）" : state;
+  const ones = [...tape.values()].filter(x => x === "1").length;
+  $("steps").textContent = `${steps} 手` + (M.blank === "0" ? `　1 の数: ${ones}` : "");
+  // 規則表
+  const cur = halted() ? -1 : findRule();
+  let h = '<table class="delta rules"><tr><th>状態</th><th>読む</th><th>書く</th><th>動き</th><th>次</th></tr>';
+  M.rules.forEach((r, k) => { h += `<tr class="${k === cur ? "on" : ""}">${r.map(x => `<td>${x}</td>`).join("")}</tr>`; });
+  $("rules").innerHTML = h + "</table>";
+  const v = $("verdict");
+  const contents = () => { const ks = [...tape.keys()].sort((a, b) => a - b); if (!ks.length) return "（空）"; let s = ""; for (let i = ks[0]; i <= ks[ks.length - 1]; i++) s += tape.has(i) ? tape.get(i) : M.blank; return s; };
+  if (state === "__stuck") { v.className = "verdict ng"; v.textContent = `止まった：状態と文字の組（${lastState()}）に規則が無い → はじく`; }
+  else if (state in M.halt) {
+    const kind = M.halt[state];
+    v.className = "verdict " + (kind === "ng" ? "ng" : "ok");
+    v.textContent = kind === "ok" ? `受理（${steps} 手）` : kind === "ng" ? `はじく（${steps} 手）` : `止まった（${steps} 手）。テープ: ${contents()}`;
+  } else if (steps >= LIMIT) { v.className = "verdict ng"; v.textContent = `${LIMIT} 手を超えたので止めた（止まらないのかもしれない）`; }
+  else { v.className = "verdict wait"; v.textContent = cur >= 0 ? `次: 「${read()}」を読んで、${M.rules[cur][2]} を書き、${{ R: "右へ", L: "左へ", N: "動かず" }[M.rules[cur][3]]}、状態「${M.rules[cur][4]}」へ` : "次の規則が無い"; }
+  $("bStep").disabled = $("bAll").disabled = halted() || steps >= LIMIT;
+}
+let stuckInfo = "";
+function lastState() { return stuckInfo; }
+
+function doStep() {
+  if (!halted() && findRule() < 0) stuckInfo = `${state}, ${read()}`;
+  step(); draw();
+  if (halted() || steps >= LIMIT) stop();
+}
+function stop() { if (timer) { clearInterval(timer); timer = null; } $("bPlay").textContent = "自動で"; }
+
+$("ex").onchange = (e) => setExample(+e.target.value);
+$("inp").oninput = reset;
+$("bStep").onclick = () => { stop(); doStep(); };
+$("bReset").onclick = reset;
+$("bAll").onclick = () => { stop(); while (!halted() && steps < LIMIT) { if (findRule() < 0) stuckInfo = `${state}, ${read()}`; step(); } draw(); };
+$("bPlay").onclick = () => {
+  if (timer) { stop(); return; }
+  $("bPlay").textContent = "止める";
+  timer = setInterval(doStep, 1100 - 100 * +$("speed").value);
+};
+$("speed").oninput = () => { if (timer) { stop(); $("bPlay").click(); } };
+setExample(0);
+</script>
+</body>
+</html>
