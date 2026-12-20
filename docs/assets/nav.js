@@ -15,6 +15,7 @@
     ["dijkstra", "dijkstra.html", "最短路"],
     ["knapsack", "knapsack.html", "ナップサック"],
     ["tsp", "tsp.html", "巡回セールスマン"],
+    ["maxflow", "maxflow.html", "最大流"],
     ["gradient", "gradient.html", "勾配降下法"],
   ];
   const h = document.querySelector("header.top");

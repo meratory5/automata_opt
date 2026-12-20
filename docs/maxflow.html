@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>最大流と最小カット — automata_opt</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  svg#net { width: 100%; height: auto; display: block; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+  #net .pipe { stroke: #d4cfc6; fill: none; }
+  #net .pipe.flow { stroke: #2563eb; }
+  #net .pipe.aug { stroke: #ea580c; }
+  #net .pipe.back { stroke: #ea580c; stroke-dasharray: 8 5; }
+  #net .pipe.cut { stroke: #c2410c; }
+  #net .cap { font: 700 13px var(--mono); fill: #1f2328; text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: 5px; cursor: pointer; }
+  #net .node circle { fill: #fff; stroke: #3a3f46; stroke-width: 2; }
+  #net .node.S circle { fill: var(--ok-soft); stroke: var(--ok); }
+  #net .node text { font-size: 15px; font-weight: 700; text-anchor: middle; }
+  .paths div { font: 14px var(--mono); padding: 2px 0; }
+  .paths div.now { color: #ea580c; font-weight: 700; }
+</style>
+</head>
+<body>
+<header class="top" data-here="maxflow"></header>
+<script src="assets/nav.js"></script>
+<main>
+  <h1>最大流と最小カット</h1>
+  <p class="lead">水道管の網で、水源 s から t へ、1 秒に最大どれだけ流せるか。管ごとに流せる量（容量）が決まっている。物流・通信・電車の輸送力などの計算の基本。</p>
+
+  <div class="grid2">
+    <div>
+      <svg id="net" viewBox="0 0 620 400"></svg>
+      <div class="row" style="margin-top:10px">
+        <button id="bStep" class="primary">1 歩すすむ</button>
+        <button id="bAll">最後まで</button>
+        <button id="bReset">最初から</button>
+        <button id="bRand">容量をでたらめに</button>
+        <select id="preset"></select>
+      </div>
+      <p class="small muted">管の数字は「流している量 / 容量」。数字をクリックすると容量を変えられる。</p>
+      <div id="verdict" class="verdict wait"></div>
+    </div>
+    <div>
+      <div class="panel">
+        <b>見つけた道（増やせる道）</b>
+        <div class="paths" id="paths" style="margin-top:6px"></div>
+      </div>
+      <div class="panel explain small" style="margin-top:12px">
+        <p><b>やり方（エドモンズ–カープ法）</b>: s から t へ、まだ流し足せる道を探す（辺の数がいちばん少ない道を幅優先探索で）。道の中でいちばん余裕の少ない管（ボトルネック）の分だけ、道に沿って流し足す。道が見つからなくなるまでくり返す。</p>
+        <p><b>逆向きに戻す</b>: すでに流している管を逆にたどってもよい（点線のオレンジ）。それは「前に流した分を取り消して、別の道へ回す」こと。これがあるので、最初に悪い道を選んでも、後から直せる。</p>
+        <p><b>最小カット</b>: 終わったとき、s からまだ流し足せる所（緑）と、そうでない所に分かれる。その境目をまたぐ管（赤）は全部いっぱい。境目の管の容量の合計は、流した量の合計とぴったり同じになる。どんな切り方でも、そこを通る量より多くは流せないので、これが最大だと分かる（<b>最大流・最小カット定理</b>）。</p>
+        <p>最大流は線形計画の特別な場合で、最小カットはその「双対」になっている。</p>
+      </div>
+    </div>
+  </div>
+
+  <footer><a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a></footer>
+</main>
+
+<script>
+const NODES = [["s", 70, 200], ["a", 230, 90], ["c", 230, 310], ["b", 400, 90], ["d", 400, 310], ["t", 550, 200]];
+const E0 = [[0, 1, 10], [0, 2, 10], [1, 3, 4], [1, 2, 2], [1, 4, 8], [2, 4, 9], [4, 3, 6], [3, 5, 10], [4, 5, 10]];
+// 2 つ目の例: c→b の管を足すと、途中で逆向き（前に流した分の取り消し）を使う
+const E1 = [[0, 1, 9], [0, 2, 7], [1, 3, 8], [1, 2, 3], [1, 4, 6], [2, 4, 2], [4, 3, 8], [3, 5, 8], [4, 5, 4], [2, 3, 7]];
+const PRESETS = [["基本の網", E0], ["逆向きに戻す場面がある網", E1]];
+let EDGES = E0.map(e => e.slice());
+let flow, events, k;
+const $ = (id) => document.getElementById(id);
+const S = 0, T = 5, N = NODES.length;
+
+// エドモンズ–カープ法を最後まで走らせ、1 歩ごとの出来事を作る
+function plan() {
+  const f = EDGES.map(() => 0), ev = [];
+  for (;;) {
+    // 残余グラフで幅優先探索。辺 i を前向き（+）か後ろ向き（-）に使う
+    const prev = Array(N).fill(null); prev[S] = { from: -1 };
+    const q = [S];
+    while (q.length && !prev[T]) {
+      const u = q.shift();
+      EDGES.forEach(([a, b, c], i) => {
+        if (a === u && !prev[b] && c - f[i] > 0) { prev[b] = { from: u, edge: i, dir: 1 }; q.push(b); }
+        if (b === u && !prev[a] && f[i] > 0) { prev[a] = { from: u, edge: i, dir: -1 }; q.push(a); }
+      });
+    }
+    if (!prev[T]) break;
+    const path = []; let v = T;
+    while (v !== S) { path.unshift(prev[v]); v = prev[v].from; }
+    const room = Math.min(...path.map(p => p.dir > 0 ? EDGES[p.edge][2] - f[p.edge] : f[p.edge]));
+    const nodes = [S, ...path.map(p => p.dir > 0 ? EDGES[p.edge][1] : EDGES[p.edge][0])];
+    ev.push({ t: "find", path, room, nodes });
+    for (const p of path) f[p.edge] += p.dir * room;
+    ev.push({ t: "push", path, room, nodes, f: f.slice() });
+  }
+  // 最小カット: 残余グラフで s から届く点
+  const seen = new Set([S]), q = [S];
+  while (q.length) { const u = q.shift(); EDGES.forEach(([a, b, c], i) => { if (a === u && !seen.has(b) && c - f[i] > 0) { seen.add(b); q.push(b); } if (b === u && !seen.has(a) && f[i] > 0) { seen.add(a); q.push(a); } }); }
+  ev.push({ t: "cut", side: seen, f: f.slice() });
+  return ev;
+}
+
+function reset() { events = plan(); k = 0; draw(); }
+
+function draw() {
+  // k 歩目までの流量
+  let f = EDGES.map(() => 0), cur = null, side = null;
+  for (let j = 0; j < k; j++) { const e = events[j]; if (e.f) f = e.f; cur = e; if (e.t === "cut") side = e.side; }
+  const total = EDGES.reduce((s, [a, b], i) => s + (a === S ? f[i] : 0) - (b === S ? f[i] : 0), 0);
+  const svg = $("net"); while (svg.firstChild) svg.removeChild(svg.firstChild);
+  const NS = "http://www.w3.org/2000/svg", El = (n, a) => { const e = document.createElementNS(NS, n); for (const x in a) e.setAttribute(x, a[x]); svg.appendChild(e); return e; };
+  const defs = El("defs", {});
+  for (const [id, col] of [["ah", "#9aa0a6"], ["ahb", "#2563eb"], ["aho", "#ea580c"], ["ahr", "#c2410c"]]) {
+    const m = document.createElementNS(NS, "marker"); for (const [x, y] of Object.entries({ id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 13, markerHeight: 13, markerUnits: "userSpaceOnUse", orient: "auto" })) m.setAttribute(x, y);
+    const p = document.createElementNS(NS, "path"); p.setAttribute("d", "M0,0 L10,5 L0,10 z"); p.setAttribute("fill", col); m.appendChild(p); defs.appendChild(m);
+  }
+  const onPath = new Map();
+  if (cur && (cur.t === "find" || cur.t === "push")) for (const p of cur.path) onPath.set(p.edge, p.dir);
+  const maxCap = Math.max(...EDGES.map(e => e[2]));
+  EDGES.forEach(([a, b, c], i) => {
+    const [, x1, y1] = NODES[a], [, x2, y2] = NODES[b];
+    const L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+    const sx = x1 + ux * 26, sy = y1 + uy * 26, ex = x2 - ux * 30, ey = y2 - uy * 30;
+    const isCut = side && side.has(a) && !side.has(b);
+    let cls = "pipe" + (f[i] > 0 ? " flow" : ""), mk = f[i] > 0 ? "ahb" : "ah";
+    if (onPath.has(i)) { cls = "pipe " + (onPath.get(i) > 0 ? "aug" : "back"); mk = "aho"; }
+    if (isCut) { cls = "pipe cut"; mk = "ahr"; }
+    El("line", { x1: sx, y1: sy, x2: ex, y2: ey, class: cls, "stroke-width": 3 + 9 * c / maxCap, "stroke-opacity": f[i] > 0 || onPath.has(i) || isCut ? 1 : 0.55, "marker-end": `url(#${mk})` });
+    // 数字は管の 4 割の所に置く（交差する管の数字が重ならないように）
+    const t = El("text", { x: x1 + (x2 - x1) * 0.4 - uy * 16, y: y1 + (y2 - y1) * 0.4 + ux * 16 + 4, class: "cap" });
+    t.textContent = `${f[i]}/${c}`;
+    t.onclick = () => { const s = prompt(`${NODES[a][0]}→${NODES[b][0]} の容量（0 以上の整数）`, c); if (s === null) return; const v = Number(s); if (!Number.isInteger(v) || v < 0) return alert("0 以上の整数で"); EDGES[i][2] = v; reset(); };
+  });
+  NODES.forEach(([nm, x, y], i) => {
+    const g = document.createElementNS(NS, "g"); g.setAttribute("class", "node" + (side && side.has(i) ? " S" : "")); svg.appendChild(g);
+    const c = document.createElementNS(NS, "circle"); c.setAttribute("cx", x); c.setAttribute("cy", y); c.setAttribute("r", 24); g.appendChild(c);
+    const t = document.createElementNS(NS, "text"); t.setAttribute("x", x); t.setAttribute("y", y + 5); t.textContent = nm; g.appendChild(t);
+  });
+
+  // 道の一覧
+  const finds = events.slice(0, k).filter(e => e.t === "find");
+  $("paths").innerHTML = finds.map((e, j) => `<div class="${j === finds.length - 1 && cur && cur.t !== "cut" ? "now" : ""}">${j + 1}. ${e.nodes.map(n => NODES[n][0]).join(" → ")}　＋${e.room}${e.path.some(p => p.dir < 0) ? "（逆向きを使う）" : ""}</div>`).join("") || '<div class="muted">「1 歩すすむ」で始める</div>';
+
+  const v = $("verdict");
+  if (cur && cur.t === "cut") {
+    const cutCap = EDGES.reduce((s, [a, b, c]) => s + (side.has(a) && !side.has(b) ? c : 0), 0);
+    v.className = "verdict ok";
+    v.textContent = `最大流 ${total}。もう増やせる道が無い。緑と白の境目の赤い管の容量の合計も ${cutCap}（最小カット）。`;
+  } else if (cur && cur.t === "find") { v.className = "verdict wait"; v.textContent = `増やせる道: ${cur.nodes.map(n => NODES[n][0]).join(" → ")}。いちばん余裕の少ない所で ${cur.room}。次の 1 歩で ${cur.room} 流し足す。`; }
+  else if (cur && cur.t === "push") { v.className = "verdict wait"; v.textContent = `${cur.room} 流し足した。いま合計 ${total}。`; }
+  else { v.className = "verdict wait"; v.textContent = "まだ何も流していない。"; }
+  $("bStep").disabled = $("bAll").disabled = k >= events.length;
+}
+
+$("bStep").onclick = () => { k++; draw(); };
+$("bAll").onclick = () => { k = events.length; draw(); };
+$("bReset").onclick = () => { k = 0; draw(); };
+$("bRand").onclick = () => { EDGES.forEach(e => e[2] = 1 + Math.floor(Math.random() * 12)); reset(); };
+PRESETS.forEach(([name], i) => { const o = document.createElement("option"); o.value = i; o.textContent = name; $("preset").appendChild(o); });
+$("preset").onchange = (e) => { EDGES = PRESETS[+e.target.value][1].map(x => x.slice()); reset(); };
+reset();
+</script>
+</body>
+</html>
