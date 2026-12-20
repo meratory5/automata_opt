@@ -82,3 +82,28 @@ def test_simplex_matches_vertex_enumeration():
         cons = [(a[0], a[1], r) for a, r in zip(A, b)] + [(-1, 0, 0), (0, -1, 0)]
         _, v2, _ = lp2d.solve({"c": tuple(c), "cons": cons})
         assert s == "optimal" and v == v2
+
+
+import dijkstra  # noqa: E402
+
+
+def test_dijkstra_home_to_mountain():
+    dist, prev = dijkstra.dijkstra(len(dijkstra.TOWNS), dijkstra.ROADS, 0)
+    assert dist[8] == 17 and dijkstra.route(prev, 8) == [0, 2, 5, 7, 8]
+
+
+def test_dijkstra_matches_floyd_warshall():
+    import random
+    rnd = random.Random(2)
+    n = len(dijkstra.TOWNS)
+    for _ in range(100):
+        roads = [(a, b, rnd.randint(0, 9)) for a, b, _ in dijkstra.ROADS]
+        D = [[0 if i == j else float("inf") for j in range(n)] for i in range(n)]
+        for a, b, w in roads:
+            D[a][b] = min(D[a][b], w); D[b][a] = min(D[b][a], w)
+        for m in range(n):
+            for i in range(n):
+                for j in range(n):
+                    D[i][j] = min(D[i][j], D[i][m] + D[m][j])
+        for s in range(n):
+            assert dijkstra.dijkstra(n, roads, s)[0] == D[s]

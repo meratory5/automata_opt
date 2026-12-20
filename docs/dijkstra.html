@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>最短路（ダイクストラ法） — automata_opt</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  svg#map { width: 100%; height: auto; display: block; background: #fff; border: 1px solid var(--line); border-radius: 8px; user-select: none; }
+  #map .road { stroke: #c9c4ba; stroke-width: 3; }
+  #map .road.tree { stroke: #2563eb; stroke-width: 4; }
+  #map .road.look { stroke: #ea580c; stroke-width: 5; }
+  #map .road.path { stroke: #15803d; stroke-width: 7; }
+  #map .w { font: 600 13px var(--mono); fill: #4b5058; text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: 5px; cursor: pointer; }
+  #map .town circle { fill: #fff; stroke: #3a3f46; stroke-width: 2; cursor: pointer; }
+  #map .town.done circle { fill: #dbe7ff; stroke: #2563eb; }
+  #map .town.cur circle { fill: #ffedd5; stroke: #ea580c; stroke-width: 4; }
+  #map .town.start circle { stroke: #15803d; stroke-width: 4; }
+  #map .town.goal circle { stroke-dasharray: 5 3; stroke: #15803d; stroke-width: 3; }
+  #map .tname { font-size: 13px; text-anchor: middle; font-weight: 700; pointer-events: none; }
+  #map .tdist { font: 700 13px var(--mono); text-anchor: middle; fill: #2563eb; pointer-events: none; paint-order: stroke; stroke: #fff; stroke-width: 4px; }
+  #map .tdist.inf { fill: #9aa0a6; }
+  table.dist td, table.dist th { padding: 3px 10px; }
+  .log { font-size: 14px; max-height: 15em; overflow: auto; }
+  .log div { padding: 2px 0; border-bottom: 1px dashed #eee; }
+  .log div.now { color: var(--accent); font-weight: 600; }
+</style>
+</head>
+<body>
+<header class="top" data-here="dijkstra"></header>
+<script src="assets/nav.js"></script>
+<main>
+  <h1>最短路 — ダイクストラ法</h1>
+  <p class="lead">町と道の地図で、出発地から目的地までいちばん早く行ける道を探す。カーナビや乗り換え案内の中身の基本。</p>
+
+  <div class="grid2">
+    <div>
+      <svg id="map" viewBox="0 0 640 430"></svg>
+      <div class="panel" style="margin-top:12px">
+        <div class="row">
+          <button id="bStep" class="primary">1 手すすむ</button>
+          <button id="bPlay">自動で</button>
+          <button id="bAll">最後まで</button>
+          <button id="bReset">最初から</button>
+          <button id="bShuffle">道の時間をでたらめに</button>
+        </div>
+        <p class="small muted" style="margin:6px 0 0">町をクリック: 1 回目で出発地、もう 1 回で目的地を選び直す。道の数字をクリックすると時間を変えられる。</p>
+        <div id="verdict" class="verdict wait"></div>
+      </div>
+    </div>
+    <div>
+      <div class="panel">
+        <b>いまの見積もり（出発地からの時間）</b>
+        <div id="table" style="margin-top:6px"></div>
+      </div>
+      <div class="panel" style="margin-top:12px">
+        <b>やったこと</b>
+        <div id="log" class="log"></div>
+      </div>
+      <div class="panel explain small" style="margin-top:12px">
+        <p><b>やり方</b></p>
+        <p>1. 出発地は 0 分、ほかは「まだ分からない（∞）」。</p>
+        <p>2. まだ確定していない町のうち、<b>見積もりがいちばん小さい町</b>を選んで確定する（青くなる）。</p>
+        <p>3. その町から出る道を見て、「その町まで ＋ 道の時間」が今の見積もりより小さければ書き換える（オレンジの道）。</p>
+        <p>4. 2 に戻る。目的地が確定したら終わり。</p>
+        <p><b>なぜ正しいか</b>: 道の時間はどれも 0 以上なので、いちばん小さい見積もりの町は、ほかの町を回り道しても、それより早くは着けない。だから選んだ瞬間に確定してよい。（負の時間の道があると、この理屈が崩れる）</p>
+        <p>青い太線は「その町へは、この道を通って来るのが最短」の道。全部つなぐと木（最短路木）になる。</p>
+      </div>
+    </div>
+  </div>
+
+  <footer><a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a></footer>
+</main>
+
+<script>
+const TOWNS = [
+  ["家", 70, 220], ["駅", 200, 90], ["公園", 210, 330], ["学校", 340, 200], ["図書館", 360, 60],
+  ["病院", 370, 370], ["店", 490, 140], ["川", 500, 290], ["山", 590, 210],
+];
+const ROADS0 = [[0, 1, 7], [0, 2, 4], [1, 2, 6], [1, 3, 5], [1, 4, 6], [2, 3, 8], [2, 5, 6],
+  [3, 4, 3], [3, 6, 4], [3, 7, 5], [4, 6, 9], [5, 7, 3], [6, 8, 6], [7, 8, 4], [6, 7, 3], [3, 5, 7]];
+let ROADS = ROADS0.map(r => r.slice());
+let start = 0, goal = 8, events = [], k = 0, timer = null, clickMode = "start";
+const $ = (id) => document.getElementById(id);
+const name = (i) => TOWNS[i][0];
+
+// ダイクストラ法を最後まで走らせて、1 手ごとの出来事の列を作る
+function plan() {
+  const n = TOWNS.length, dist = Array(n).fill(Infinity), prev = Array(n).fill(-1), done = Array(n).fill(false);
+  dist[start] = 0;
+  const ev = [];
+  for (;;) {
+    let u = -1;
+    for (let i = 0; i < n; i++) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
+    if (u < 0) break;
+    done[u] = true;
+    ev.push({ t: "pick", u, d: dist[u] });
+    if (u === goal) break;
+    for (const [a, b, w] of ROADS) {
+      if (a !== u && b !== u) continue;
+      const v = a === u ? b : a;
+      if (done[v]) continue;
+      const nd = dist[u] + w, better = nd < dist[v];
+      ev.push({ t: "relax", u, v, w, old: dist[v], nd, better });
+      if (better) { dist[v] = nd; prev[v] = u; }
+    }
+  }
+  return ev;
+}
+
+// k 手目までの状態を作り直す
+function stateAt(kk) {
+  const n = TOWNS.length, dist = Array(n).fill(Infinity), prev = Array(n).fill(-1), done = Array(n).fill(false);
+  dist[start] = 0;
+  let cur = null, look = null;
+  for (let j = 0; j < kk; j++) {
+    const e = events[j];
+    if (e.t === "pick") { done[e.u] = true; cur = e.u; look = null; }
+    else { look = e; if (e.better) { dist[e.v] = e.nd; prev[e.v] = e.u; } }
+  }
+  return { dist, prev, done, cur, look };
+}
+
+function reset() { stop(); events = plan(); k = 0; draw(); }
+function stop() { if (timer) { clearInterval(timer); timer = null; } $("bPlay").textContent = "自動で"; }
+
+function draw() {
+  const S = stateAt(k);
+  const finished = k >= events.length;
+  const svg = $("map"); while (svg.firstChild) svg.removeChild(svg.firstChild);
+  const NS = "http://www.w3.org/2000/svg", E = (n, a, p = svg) => { const e = document.createElementNS(NS, n); for (const x in a) e.setAttribute(x, a[x]); p.appendChild(e); return e; };
+  // 答えの道
+  const pathEdges = new Set();
+  if (finished && S.done[goal]) { let v = goal; while (S.prev[v] >= 0) { pathEdges.add(Math.min(v, S.prev[v]) + "-" + Math.max(v, S.prev[v])); v = S.prev[v]; } }
+  ROADS.forEach(([a, b, w], idx) => {
+    const key = Math.min(a, b) + "-" + Math.max(a, b);
+    const tree = S.prev[a] === b || S.prev[b] === a;
+    const look = S.look && ((S.look.u === a && S.look.v === b) || (S.look.u === b && S.look.v === a));
+    const cls = "road" + (tree ? " tree" : "") + (look ? " look" : "") + (pathEdges.has(key) ? " path" : "");
+    E("line", { x1: TOWNS[a][1], y1: TOWNS[a][2], x2: TOWNS[b][1], y2: TOWNS[b][2], class: cls });
+  });
+  ROADS.forEach(([a, b, w], idx) => {
+    const t = E("text", { x: (TOWNS[a][1] + TOWNS[b][1]) / 2, y: (TOWNS[a][2] + TOWNS[b][2]) / 2 + 4, class: "w" });
+    t.textContent = w;
+    t.onclick = () => {
+      const s = prompt(`${name(a)}—${name(b)} の時間（0 以上の整数）`, w);
+      if (s === null) return;
+      const v = Number(s);
+      if (!Number.isInteger(v) || v < 0) { alert("0 以上の整数で"); return; }
+      ROADS[idx][2] = v; reset();
+    };
+  });
+  TOWNS.forEach(([nm, x, y], i) => {
+    const g = E("g", { class: "town" + (S.done[i] ? " done" : "") + (S.cur === i && !finished ? " cur" : "") + (i === start ? " start" : "") + (i === goal ? " goal" : "") });
+    E("circle", { cx: x, cy: y, r: 27 }, g);
+    E("text", { x, y: y + 5, class: "tname" }, g).textContent = nm;
+    const d = S.dist[i];
+    E("text", { x, y: y - 33, class: "tdist" + (d === Infinity ? " inf" : "") }, g).textContent = d === Infinity ? "∞" : d + "分";
+    g.onclick = () => {
+      if (clickMode === "start") { if (i === goal) return; start = i; clickMode = "goal"; }
+      else { if (i === start) return; goal = i; clickMode = "start"; }
+      reset();
+    };
+  });
+
+  // 表
+  let h = '<table class="delta dist"><tr><th>町</th><th>見積もり</th><th>確定</th><th>どこから来る</th></tr>';
+  TOWNS.forEach(([nm], i) => {
+    h += `<tr class="${S.cur === i ? "cur" : ""}"><th>${nm}${i === start ? "（出発）" : i === goal ? "（目的）" : ""}</th>` +
+      `<td>${S.dist[i] === Infinity ? "∞" : S.dist[i]}</td><td>${S.done[i] ? "✓" : ""}</td><td>${S.prev[i] >= 0 ? name(S.prev[i]) : ""}</td></tr>`;
+  });
+  $("table").innerHTML = h + "</table>";
+
+  // 記録
+  const lines = events.slice(0, k).map((e, j) => {
+    const txt = e.t === "pick"
+      ? `確定: ${name(e.u)}（${e.d} 分）— 未確定の中でいちばん小さい`
+      : `${name(e.u)} → ${name(e.v)}: ${e.u === start ? "" : ""}${stateAtDist(j, e.u)} + ${e.w} = ${e.nd}` +
+        (e.better ? `　${e.old === Infinity ? "∞" : e.old} より小さいので書き換え` : `　今の ${e.old} 以上なので、そのまま`);
+    return `<div class="${j === k - 1 ? "now" : ""}">${txt}</div>`;
+  });
+  $("log").innerHTML = lines.join("") || '<div class="muted">「1 手すすむ」で始める</div>';
+  $("log").scrollTop = 1e6;
+
+  const v = $("verdict");
+  if (finished) {
+    if (S.done[goal]) {
+      const route = []; let x = goal; while (x >= 0) { route.unshift(name(x)); x = S.prev[x]; }
+      v.className = "verdict ok"; v.textContent = `最短 ${S.dist[goal]} 分：${route.join(" → ")}`;
+    } else { v.className = "verdict ng"; v.textContent = "目的地へは行けない"; }
+  } else {
+    v.className = "verdict wait";
+    v.textContent = `出発: ${name(start)}　目的: ${name(goal)}　（${k}/${events.length} 手）` + (clickMode === "goal" ? "　次のクリックで目的地を選ぶ" : "");
+  }
+  $("bStep").disabled = $("bAll").disabled = finished;
+}
+function stateAtDist(j, u) { return stateAt(j).dist[u]; }
+
+function step() { if (k < events.length) { k++; draw(); } if (k >= events.length) stop(); }
+$("bStep").onclick = () => { stop(); step(); };
+$("bAll").onclick = () => { stop(); k = events.length; draw(); };
+$("bReset").onclick = () => { stop(); k = 0; draw(); };
+$("bPlay").onclick = () => {
+  if (timer) { stop(); return; }
+  if (k >= events.length) k = 0;
+  $("bPlay").textContent = "止める"; timer = setInterval(step, 700);
+};
+$("bShuffle").onclick = () => { ROADS.forEach(r => r[2] = 1 + Math.floor(Math.random() * 9)); reset(); };
+reset();
+</script>
+</body>
+</html>
