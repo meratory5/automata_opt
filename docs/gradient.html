@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>勾配降下法 — automata_opt</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .stack2 { position: relative; }
+  .stack2 canvas, .stack2 svg { width: 100%; height: auto; display: block; border-radius: 8px; }
+  .stack2 svg { position: absolute; inset: 0; cursor: crosshair; }
+  .stack2 canvas { border: 1px solid var(--line); }
+  .sl { display: grid; grid-template-columns: 8em 1fr 4.5em; gap: 8px; align-items: center; margin: 5px 0; }
+  .sl output { font-family: var(--mono); text-align: right; }
+  svg#chart { width: 100%; height: auto; display: block; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+</style>
+</head>
+<body>
+<header class="top" data-here="gradient"></header>
+<script src="assets/nav.js"></script>
+<main>
+  <h1>勾配降下法 — 坂を下っていちばん低い所へ</h1>
+  <p class="lead">霧の中の山で、足元の傾きだけを頼りに谷底へ向かうとしたら？ いちばん急な下り坂の方向へ少しずつ進む。それが勾配降下法。式で解けない最適化問題や、機械学習の「学習」はこれで解いている。</p>
+
+  <div class="grid2">
+    <div>
+      <div class="stack2">
+        <canvas id="cv" width="560" height="420"></canvas>
+        <svg id="ov" viewBox="0 0 560 420"></svg>
+      </div>
+      <p class="small muted">地図をクリックすると、そこから下り始める。色が濃いほど低い（等高線つき）。× はいちばん低い所。</p>
+    </div>
+    <div>
+      <div class="panel">
+        <div class="row"><b>地形</b><select id="fn"></select></div>
+        <div class="sl"><span>歩幅（学習率）</span><input id="lr" type="range" min="-3" max="0.3" step="0.05" value="-1.3"><output id="lrOut"></output></div>
+        <div class="sl"><span>モーメンタム</span><input id="mom" type="range" min="0" max="0.95" step="0.05" value="0"><output id="momOut"></output></div>
+        <div class="sl"><span>歩数</span><input id="steps" type="range" min="1" max="300" step="1" value="60"><output id="stepsOut"></output></div>
+        <div class="row" style="margin-top:6px"><button id="bAnim" class="primary">歩く様子を見る</button><button id="bCmp">モーメンタムあり・なしを比べる</button></div>
+        <div id="res" class="verdict wait" style="margin-top:10px"></div>
+      </div>
+      <h2>高さの変化（歩数ごと）</h2>
+      <svg id="chart" viewBox="0 0 420 170"></svg>
+      <div class="panel explain small" style="margin-top:12px" id="explain"></div>
+    </div>
+  </div>
+
+  <div class="panel explain small" style="margin-top:14px">
+    <p><b>やり方</b>: 今いる点 (x, y) で、高さ f の傾き（勾配）∇f = (∂f/∂x, ∂f/∂y) を求める。勾配は「いちばん急な上り坂」の向きなので、その逆へ「歩幅 × 勾配」だけ進む。これをくり返す。</p>
+    <p><b>歩幅</b>が小さすぎると、なかなか着かない。大きすぎると、谷を飛び越えて行ったり来たりし、ついには飛び出して（発散して）しまう。</p>
+    <p><b>モーメンタム</b>: 前の一歩の勢いを少し残す（重いボールが転がるように）。細長い谷でジグザグになるのを打ち消し合って、速く進めることが多い。</p>
+    <p><b>凸</b>（お椀のように、どこから見ても下に凸）な地形なら、谷底は 1 つだけで、ちゃんと下ればそこに着く。凸でないと、近くの小さなくぼみ（局所的な最小）で止まってしまうことがある。線形計画は凸な問題の仲間。</p>
+  </div>
+
+  <footer><a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a></footer>
+</main>
+
+<script>
+const FUNCS = [
+  { name: "お椀（x² + y²）", f: (x, y) => x * x + y * y, g: (x, y) => [2 * x, 2 * y], box: [-3, 3, -2.25, 2.25], min: [[0, 0]], start: [-2.5, 1.8], lr: -1.3,
+    note: "どこから始めても真ん中に着く、いちばん素直な地形。歩幅を 0.5〜1 にすると行ったり来たりしながら着き、1 より大きくすると飛び出す（発散する）。" },
+  { name: "細長い谷（x² + 10y²）", f: (x, y) => x * x + 10 * y * y, g: (x, y) => [2 * x, 20 * y], box: [-3, 3, -2.25, 2.25], min: [[0, 0]], start: [-2.7, 1.5], lr: -1.7,
+    note: "y の方向だけ急な谷。急な方向に合わせて歩幅を小さくすると、なだらかな x の方向がなかなか進まない。大きくすると y の方向でジグザグになり、0.1 を超えると発散する。歩幅 0.02 のとき、高さが 100 万分の 1 を切るまでに、モーメンタムなしだと 194 歩、0.7 にすると 44 歩（このページで数えた）。歩幅が 0.05 以上ならモーメンタムは 0.5 くらいが速い。" },
+  { name: "ローゼンブロック（バナナ形の谷）", f: (x, y) => (1 - x) ** 2 + 100 * (y - x * x) ** 2, g: (x, y) => [-2 * (1 - x) - 400 * x * (y - x * x), 200 * (y - x * x)], box: [-2, 2, -1, 3], min: [[1, 1]], start: [-1.5, 2], lr: -2.9, logColor: true,
+    note: "谷底は (1, 1)。谷に落ちるのはすぐだが、曲がった谷の中を進むのがとても遅い。最適化の方法を試すときの定番の意地悪な地形。歩数を 300 にしてもまだ着かない。" },
+  { name: "くぼみが 2 つ（凸でない）", f: (x, y) => (x * x - 1) ** 2 + 0.3 * x + y * y, g: (x, y) => [4 * x * (x * x - 1) + 0.3, 2 * y], box: [-2, 2, -1.5, 1.5], min: [[-1.036, 0]], local: [[0.96, 0]], start: [1.6, 1.2], lr: -1.3,
+    note: "左のくぼみ（×）がいちばん低いが、右から始めると右の小さなくぼみ（○）で止まる。下り坂しか見ないので、山を越えて向こうへ行くことはできない。始める場所を変えてみて。" },
+];
+const $ = (id) => document.getElementById(id);
+let F = FUNCS[0], start = F.start.slice(), anim = null;
+FUNCS.forEach((f, k) => { const o = document.createElement("option"); o.value = k; o.textContent = f.name; $("fn").appendChild(o); });
+
+const W = 560, H = 420;
+const toPx = (x, y) => [(x - F.box[0]) / (F.box[1] - F.box[0]) * W, H - (y - F.box[2]) / (F.box[3] - F.box[2]) * H];
+const fromPx = (px, py) => [F.box[0] + px / W * (F.box[1] - F.box[0]), F.box[2] + (H - py) / H * (F.box[3] - F.box[2])];
+
+function drawMap() {
+  const ctx = $("cv").getContext("2d"), img = ctx.createImageData(W, H);
+  const vals = new Float32Array(W * H);
+  let lo = Infinity, hi = -Infinity;
+  for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+    const [x, y] = fromPx(px + .5, py + .5);
+    let v = F.f(x, y); if (F.logColor) v = Math.log(1 + v);
+    vals[py * W + px] = v; lo = Math.min(lo, v); hi = Math.max(hi, v);
+  }
+  const L = 14;
+  for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+    const t = (vals[py * W + px] - lo) / (hi - lo), p = (py * W + px) * 4;
+    // 低い所ほど濃い青、高い所ほど白っぽい
+    const s = Math.pow(t, 0.55);
+    img.data[p] = 37 + s * 210; img.data[p + 1] = 70 + s * 175; img.data[p + 2] = 160 + s * 90; img.data[p + 3] = 255;
+    // 等高線: 段の境目を暗く
+    const b = Math.floor(s * L), r = px < W - 1 ? Math.floor(Math.pow((vals[py * W + px + 1] - lo) / (hi - lo), .55) * L) : b, d = py < H - 1 ? Math.floor(Math.pow((vals[(py + 1) * W + px] - lo) / (hi - lo), .55) * L) : b;
+    if (b !== r || b !== d) { img.data[p] *= .75; img.data[p + 1] *= .75; img.data[p + 2] *= .8; }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+function path(lr, mom, n) {
+  let [x, y] = start, vx = 0, vy = 0;
+  const pts = [[x, y]];
+  for (let k = 0; k < n; k++) {
+    const [gx, gy] = F.g(x, y);
+    vx = mom * vx - lr * gx; vy = mom * vy - lr * gy;
+    x += vx; y += vy;
+    if (!isFinite(x) || !isFinite(y) || Math.abs(x) > 1e6 || Math.abs(y) > 1e6) { pts.push([x, y]); break; }
+    pts.push([x, y]);
+  }
+  return pts;
+}
+
+function drawOverlay(paths) {
+  const svg = $("ov"); while (svg.firstChild) svg.removeChild(svg.firstChild);
+  const NS = "http://www.w3.org/2000/svg", E = (n, a) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); return e; };
+  for (const [mx, my] of F.min) { const [px, py] = toPx(mx, my); E("path", { d: `M${px - 7},${py - 7} L${px + 7},${py + 7} M${px - 7},${py + 7} L${px + 7},${py - 7}`, stroke: "#fff", "stroke-width": 3 }); }
+  for (const [mx, my] of (F.local || [])) { const [px, py] = toPx(mx, my); E("circle", { cx: px, cy: py, r: 7, fill: "none", stroke: "#fff", "stroke-width": 2.5 }); }
+  for (const { pts, color } of paths) {
+    const vis = pts.filter(p => isFinite(p[0]) && Math.abs(p[0]) < 1e3 && Math.abs(p[1]) < 1e3);
+    E("polyline", { points: vis.map(p => toPx(...p).join(",")).join(" "), fill: "none", stroke: color, "stroke-width": 2.2 });
+    vis.forEach((p, k) => { const [px, py] = toPx(...p); E("circle", { cx: px, cy: py, r: k === 0 ? 6 : 2.6, fill: k === 0 ? "#fff" : color, stroke: color, "stroke-width": 1.5 }); });
+  }
+}
+
+function drawChart(paths) {
+  const svg = $("chart"); while (svg.firstChild) svg.removeChild(svg.firstChild);
+  const NS = "http://www.w3.org/2000/svg", E = (n, a) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); return e; };
+  const fmin = Math.min(...F.min.map(([x, y]) => F.f(x, y)));
+  const series = paths.map(({ pts, color }) => ({ color, v: pts.map(p => Math.log10(Math.max(1e-12, F.f(...p) - fmin + 1e-12))) }));
+  const all = series.flatMap(s => s.v).filter(isFinite);
+  const lo = Math.max(-12, Math.min(...all)), hi = Math.min(8, Math.max(...all)), n = Math.max(...series.map(s => s.v.length)) - 1 || 1;
+  const X = k => 40 + k / n * 370, Y = v => 150 - (Math.min(hi, Math.max(lo, v)) - lo) / ((hi - lo) || 1) * 135;
+  E("line", { x1: 40, y1: 150, x2: 410, y2: 150, stroke: "#999" }); E("line", { x1: 40, y1: 15, x2: 40, y2: 150, stroke: "#999" });
+  E("text", { x: 36, y: 20, "text-anchor": "end", "font-size": 10, fill: "#6a6f76" }).textContent = "1e" + Math.round(hi);
+  E("text", { x: 36, y: 150, "text-anchor": "end", "font-size": 10, fill: "#6a6f76" }).textContent = "1e" + Math.round(lo);
+  E("text", { x: 410, y: 165, "text-anchor": "end", "font-size": 10, fill: "#6a6f76" }).textContent = n + " 歩";
+  E("text", { x: 44, y: 12, "font-size": 10, fill: "#6a6f76" }).textContent = "（高さ − いちばん低い高さ）、対数の目盛り";
+  for (const s of series) E("polyline", { points: s.v.map((v, k) => isFinite(v) ? X(k) + "," + Y(v) : "").join(" "), fill: "none", stroke: s.color, "stroke-width": 2 });
+}
+
+function lrVal() { return Math.pow(10, +$("lr").value); }
+function update(cmp) {
+  if (anim) { clearInterval(anim); anim = null; }
+  const lr = lrVal(), mom = +$("mom").value, n = +$("steps").value;
+  $("lrOut").textContent = lr < 0.01 ? lr.toExponential(1) : lr.toFixed(3); $("momOut").textContent = mom.toFixed(2); $("stepsOut").textContent = n;
+  const paths = cmp ? [{ pts: path(lr, 0, n), color: "#ea580c" }, { pts: path(lr, Math.max(mom, 0.7), n), color: "#facc15" }] : [{ pts: path(lr, mom, n), color: "#ea580c" }];
+  drawOverlay(paths); drawChart(paths);
+  const p = paths[0].pts, last = p[p.length - 1];
+  const diverged = !isFinite(last[0]) || Math.abs(last[0]) > 1e3 || Math.abs(last[1]) > 1e3;
+  const dmin = Math.min(...F.min.map(m => Math.hypot(last[0] - m[0], last[1] - m[1])));
+  const dloc = F.local ? Math.min(...F.local.map(m => Math.hypot(last[0] - m[0], last[1] - m[1]))) : Infinity;
+  const r = $("res");
+  if (diverged) { r.className = "verdict ng"; r.textContent = `発散した — 歩幅が大きすぎて、谷を飛び越すたびに高く上がってしまう（${p.length - 1} 歩目）`; }
+  else if (dmin < 0.05) { r.className = "verdict ok"; r.textContent = `いちばん低い所に着いた（${n} 歩後の位置 (${last[0].toFixed(3)}, ${last[1].toFixed(3)})）`; }
+  else if (dloc < 0.05) { r.className = "verdict ng"; r.textContent = `小さなくぼみ（○）で止まった。ここも周りよりは低いが、いちばんではない`; }
+  else { r.className = "verdict wait"; r.textContent = `${n} 歩でまだ途中。位置 (${last[0].toFixed(3)}, ${last[1].toFixed(3)})、高さ ${F.f(...last).toPrecision(4)}`; }
+  if (cmp) r.textContent = `オレンジ: モーメンタムなし、黄色: モーメンタム ${Math.max(mom, 0.7).toFixed(2)}。` + r.textContent;
+  $("explain").textContent = F.note;
+}
+
+function setFn(k) { $("fn").value = k; F = FUNCS[k]; start = F.start.slice(); $("lr").value = F.lr; drawMap(); update(); }
+$("fn").onchange = (e) => setFn(+e.target.value);
+["lr", "mom", "steps"].forEach(id => $(id).oninput = () => update());
+$("ov").onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); start = fromPx((e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H); update(); };
+$("bCmp").onclick = () => update(true);
+$("bAnim").onclick = () => {
+  const lr = lrVal(), mom = +$("mom").value, n = +$("steps").value, full = path(lr, mom, n);
+  let k = 1; update();
+  if (anim) clearInterval(anim);
+  anim = setInterval(() => { k++; drawOverlay([{ pts: full.slice(0, k), color: "#ea580c" }]); drawChart([{ pts: full.slice(0, k), color: "#ea580c" }]); if (k >= full.length) { clearInterval(anim); anim = null; } }, Math.max(15, 2000 / full.length));
+};
+setFn(0);
+</script>
+</body>
+</html>
