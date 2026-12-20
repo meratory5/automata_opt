@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DFA を動かす — automata_opt</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html">automata_opt</a>
+  <nav>
+    <a href="dfa.html" class="here">DFA を動かす</a>
+    <a href="puzzle.html">DFA パズル</a>
+    <a href="lp.html">線形計画</a>
+  </nav>
+</header>
+<main>
+  <h1>DFA を動かす</h1>
+  <p class="lead">文字列を 1 文字ずつ読ませて、機械が状態を移っていく様子を見る。最後に二重丸の状態にいれば「受理」（OK）、それ以外なら「はじく」。</p>
+
+  <div class="row" style="margin-bottom:12px">
+    <label for="ex">例:</label>
+    <select id="ex"></select>
+  </div>
+
+  <div class="grid2">
+    <div>
+      <svg id="dg" class="diagram" viewBox="0 0 640 320"></svg>
+      <div class="panel" style="margin-top:12px">
+        <div class="row">
+          <input id="inp" type="text" autocomplete="off" spellcheck="false" placeholder="ここに文字列">
+          <button id="bStep" class="primary" title="→ キーでも進む">1 文字すすむ</button>
+          <button id="bPlay">自動で</button>
+          <button id="bAll">最後まで</button>
+          <button id="bReset">最初から</button>
+        </div>
+        <div class="row small muted" style="margin-top:6px">
+          <span>試す:</span><div id="tries" class="chips"></div>
+          <button id="bRand" class="small">でたらめに作る</button>
+        </div>
+        <div style="margin-top:12px" id="tape" class="tape"></div>
+        <div id="verdict" class="verdict wait">まだ読んでいない</div>
+        <div id="trace" class="trace" style="margin-top:6px"></div>
+      </div>
+    </div>
+    <div>
+      <div class="panel explain" id="explain"></div>
+      <h2>遷移表</h2>
+      <p class="small muted" style="margin-top:-6px">行が「いまの状態」、列が「読んだ文字」、中身が「次の状態」。図の矢印と同じことを表にしたもの。</p>
+      <div id="table"></div>
+      <h2>この機械が受け付ける言葉</h2>
+      <p class="small muted" style="margin-top:-6px">短い順に並べたもの（長さ 6 まで）。</p>
+      <div class="small"><b style="color:var(--ok)">OK:</b> <span id="accList" class="trace"></span></div>
+      <div class="small" style="margin-top:4px"><b style="color:var(--ng)">はじく:</b> <span id="rejList" class="trace"></span></div>
+    </div>
+  </div>
+
+  <footer>DFA = 決定性有限オートマトン（Deterministic Finite Automaton）。状態の数が有限で、「いまの状態」と「読んだ文字」から次の状態が 1 つに決まる機械。<br>
+  <a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a></footer>
+</main>
+
+<script src="assets/automata.js"></script>
+<script>
+const EXAMPLES = [
+  {
+    name: "1 が偶数個",
+    states: ["E", "O"], labels: { E: "偶", O: "奇" },
+    alphabet: ["0", "1"], start: "E", accept: ["E"],
+    delta: { E: { "0": "E", "1": "O" }, O: { "0": "O", "1": "E" } },
+    pos: { E: [220, 180], O: [440, 180] },
+    tries: ["", "1", "11", "1011", "0110", "111"],
+    explain: `<p><b>0 と 1 の列で、1 が偶数個（0 個も含む）なら OK。</b></p>
+      <p>機械は「1 をいくつ見たか」を全部は覚えていない。覚えているのは<b>偶数か奇数か</b>の 2 通りだけ。それで足りる、というのが有限オートマトンの考え方。</p>
+      <p>0 を読んでも状態は変わらない（自分に戻る矢印）。1 を読むと偶⇄奇が入れ替わる。</p>`
+  },
+  {
+    name: "駅の改札",
+    states: ["閉", "開"],
+    alphabet: ["切", "通"], start: "閉", accept: ["閉"],
+    delta: { "閉": { "切": "開", "通": "閉" }, "開": { "切": "開", "通": "閉" } },
+    pos: { "閉": [220, 180], "開": [440, 180] },
+    tries: ["切通", "通", "切切通", "切通通", "切"],
+    explain: `<p><b>「切」＝切符を入れる、「通」＝人が通ろうとする。</b></p>
+      <p>閉じているときに通ろうとしても閉じたまま。切符を入れると開き、人が通ると閉じる。</p>
+      <p>ここでは「最後に閉じていれば OK（ちゃんと閉まった）」とした。どの状態を二重丸にするかで、同じ機械でも「受け付ける言葉」が変わる。</p>`
+  },
+  {
+    name: "「ab」を含む",
+    states: ["s0", "s1", "s2"], labels: { s0: "まだ", s1: "a", s2: "見た" },
+    alphabet: ["a", "b"], start: "s0", accept: ["s2"],
+    delta: { s0: { a: "s1", b: "s0" }, s1: { a: "s1", b: "s2" }, s2: { a: "s2", b: "s2" } },
+    tries: ["ab", "ba", "aab", "bbbab", "aaaa", "baba"],
+    explain: `<p><b>a と b の列で、どこかに「ab」が続けて出てきたら OK。</b></p>
+      <p>真ん中の状態は「直前に a を見た」。そこで b が来たら見つかったので、右の状態へ。一度見つけたら、あとは何が来ても OK のまま（右の状態の自分に戻る矢印）。</p>
+      <p>文字列の中から言葉を探す処理（検索）は、中でこういう機械を作って動かしている。</p>`
+  },
+  {
+    name: "末尾が「01」",
+    states: ["s0", "s1", "s2"], labels: { s0: "他", s1: "…0", s2: "…01" },
+    alphabet: ["0", "1"], start: "s0", accept: ["s2"],
+    delta: { s0: { "0": "s1", "1": "s0" }, s1: { "0": "s1", "1": "s2" }, s2: { "0": "s1", "1": "s0" } },
+    pos: { s0: [130, 210], s1: [330, 210], s2: [530, 210] },
+    loopDir: {},
+    tries: ["01", "001", "0101", "011", "10", "1101"],
+    explain: `<p><b>0 と 1 の列で、最後の 2 文字が「01」なら OK。</b></p>
+      <p>「ab を含む」と違って、一度 OK の状態に来ても、続きを読むとまた外れることがある。…01 の状態で 0 が来たら「…0」へ、1 が来たら振り出しへ戻る。</p>`
+  },
+  {
+    name: "2 進数で 3 の倍数",
+    states: ["r0", "r1", "r2"], labels: { r0: "余0", r1: "余1", r2: "余2" },
+    alphabet: ["0", "1"], start: "r0", accept: ["r0"],
+    delta: { r0: { "0": "r0", "1": "r1" }, r1: { "0": "r2", "1": "r0" }, r2: { "0": "r1", "1": "r2" } },
+    pos: { r0: [130, 200], r1: [330, 200], r2: [530, 200] },
+    tries: ["110", "1001", "111", "1100", "10010", "101"],
+    explain: `<p><b>0 と 1 の列を 2 進数とみて、3 で割り切れたら OK。</b> 例: 110 = 6、1001 = 9。</p>
+      <p>状態は「ここまで読んだ数を 3 で割った余り」。2 進数の右に 1 桁足すと、数は「2 倍して、足した桁を足す」になる。だから余り r の状態で桁 b を読んだら、次は (2r + b) を 3 で割った余り。</p>
+      <p>どんなに長い数でも、覚えておくのは余り（3 通り）だけで済む。</p>`
+  },
+  {
+    name: "150 円の自販機",
+    states: ["y0", "y50", "y100", "y150", "over"],
+    labels: { y0: "0円", y50: "50円", y100: "100円", y150: "150円", over: "多すぎ" },
+    alphabet: ["5", "C"], start: "y0", accept: ["y150"],
+    delta: {
+      y0: { "5": "y50", "C": "y100" }, y50: { "5": "y100", "C": "y150" },
+      y100: { "5": "y150", "C": "over" }, y150: { "5": "over", "C": "over" }, over: { "5": "over", "C": "over" }
+    },
+    pos: { y0: [110, 230], y50: [225, 110], y100: [340, 230], y150: [460, 110], over: [575, 230] },
+    tries: ["C5", "555", "5C", "CC", "55C", "5"],
+    explain: `<p><b>「5」＝50 円玉、「C」＝100 円玉。ちょうど 150 円入れたら OK（ジュースが出る）。</b></p>
+      <p>状態は「いくら入っているか」。150 円を超えたら「多すぎ」に落ち、そこからは何を入れても出られない。こういう抜け出せない状態を<b>ゴミ箱状態</b>（trap）と呼ぶ。</p>`
+  }
+];
+
+const $ = (id) => document.getElementById(id);
+let dfa = EXAMPLES[0];
+let i = 0;          // 読んだ文字数
+let timer = null;
+
+EXAMPLES.forEach((e, k) => {
+  const o = document.createElement("option");
+  o.value = k; o.textContent = e.name; $("ex").appendChild(o);
+});
+
+function label(q) { return (dfa.labels && dfa.labels[q]) || q; }
+
+function setExample(k) {
+  dfa = EXAMPLES[k];
+  $("explain").innerHTML = dfa.explain;
+  $("inp").value = dfa.tries[0] || "";
+  const t = $("tries"); t.innerHTML = "";
+  for (const s of dfa.tries) {
+    const c = document.createElement("span");
+    c.className = "chip"; c.textContent = s === "" ? "（空）" : s; c.dataset.s = s;
+    c.onclick = () => { $("inp").value = s; reset(); };
+    t.appendChild(c);
+  }
+  listLanguage();
+  reset();
+}
+
+function listLanguage() {
+  const all = Automata.allStrings(dfa.alphabet, 6);
+  const acc = [], rej = [];
+  for (const s of all) (Automata.accepts(dfa, s) ? acc : rej).push(s === "" ? "（空）" : s);
+  $("accList").textContent = acc.slice(0, 24).join("  ") + (acc.length > 24 ? "  …" : "");
+  $("rejList").textContent = rej.slice(0, 24).join("  ") + (rej.length > 24 ? "  …" : "");
+}
+
+function stop() { if (timer) { clearInterval(timer); timer = null; } $("bPlay").textContent = "自動で"; }
+function reset() { stop(); i = 0; draw(); }
+
+function draw() {
+  const s = Array.from($("inp").value);
+  const r = Automata.run(dfa, s.slice(0, i).join(""));
+  const q = r.path[r.path.length - 1];
+  const bad = r.stuckAt >= 0;
+  const edge = (i > 0 && !bad) ? [r.path[r.path.length - 2], s[i - 1]] : null;
+  Automata.render($("dg"), dfa, { active: bad ? null : q, edge, visited: new Set(r.path) });
+
+  // テープ
+  const tape = $("tape"); tape.innerHTML = "";
+  if (s.length === 0) {
+    const e = document.createElement("span"); e.className = "empty";
+    e.textContent = "空の文字列（1 文字も読まない）"; tape.appendChild(e);
+  }
+  s.forEach((ch, k) => {
+    const c = document.createElement("div");
+    c.className = "cell" + (k < i ? " done" : "") + (k === i && !bad ? " cur" : "") + (bad && k === r.stuckAt ? " bad" : "");
+    c.textContent = ch; tape.appendChild(c);
+  });
+
+  // 判定
+  const v = $("verdict");
+  if (bad) {
+    v.className = "verdict ng";
+    v.textContent = `「${s[r.stuckAt]}」はこの機械の文字ではない（使える文字: ${dfa.alphabet.join(" ")}）`;
+  } else if (i < s.length) {
+    v.className = "verdict wait";
+    v.textContent = `いま「${label(q)}」。次は「${s[i]}」を読む（${i}/${s.length}）`;
+  } else {
+    const ok = dfa.accept.includes(q);
+    v.className = "verdict " + (ok ? "ok" : "ng");
+    v.textContent = ok ? `受理（OK）— 最後に「${label(q)}」（二重丸）にいる`
+                       : `はじく — 最後に「${label(q)}」にいる（二重丸ではない）`;
+    // 試したチップに色をつける
+    for (const c of $("tries").children) if (c.dataset.s === s.join("")) c.classList.add(ok ? "ok" : "ng");
+  }
+
+  // 道のり
+  let tr = label(r.path[0]);
+  for (let k = 1; k < r.path.length; k++) tr += ` —${s[k - 1]}→ ${label(r.path[k])}`;
+  $("trace").textContent = "道のり: " + tr;
+
+  drawTable(bad ? null : q, edge);
+  $("bStep").disabled = $("bAll").disabled = i >= s.length || bad;
+}
+
+function drawTable(q, edge) {
+  let h = '<table class="delta"><tr><th></th>' + dfa.alphabet.map(a => `<th>${a}</th>`).join("") + "</tr>";
+  for (const p of dfa.states) {
+    const mark = (p === dfa.start ? "→" : "") + (dfa.accept.includes(p) ? "◎" : "");
+    h += `<tr class="${p === q ? "cur" : ""}"><th>${mark} ${label(p)}</th>`;
+    for (const a of dfa.alphabet) {
+      const on = edge && edge[0] === p && edge[1] === a;
+      h += `<td class="${on ? "on" : ""}">${label(dfa.delta[p][a])}</td>`;
+    }
+    h += "</tr>";
+  }
+  h += "</table><p class='small muted'>→ は開始、◎ は受理（二重丸）の状態。</p>";
+  $("table").innerHTML = h;
+}
+
+function step() {
+  const n = Array.from($("inp").value).length;
+  if (i < n) { i++; draw(); }
+  if (i >= n || $("bStep").disabled) stop();
+}
+
+$("ex").onchange = (e) => setExample(+e.target.value);
+$("inp").oninput = reset;
+$("bStep").onclick = () => { stop(); step(); };
+$("bAll").onclick = () => { stop(); i = Array.from($("inp").value).length; draw(); };
+$("bReset").onclick = reset;
+$("bPlay").onclick = () => {
+  if (timer) { stop(); return; }
+  if (i >= Array.from($("inp").value).length) i = 0;
+  draw();
+  $("bPlay").textContent = "止める";
+  timer = setInterval(step, 650);
+};
+$("bRand").onclick = () => {
+  const n = 3 + Math.floor(Math.random() * 6);
+  let s = ""; for (let k = 0; k < n; k++) s += dfa.alphabet[Math.floor(Math.random() * dfa.alphabet.length)];
+  $("inp").value = s; reset();
+};
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" && e.key !== "Enter") return;
+  if (e.key === "ArrowRight" || e.key === "Enter") { e.preventDefault(); stop(); step(); }
+  if (e.key === "ArrowLeft" && i > 0) { stop(); i--; draw(); }
+});
+
+setExample(0);
+</script>
+</body>
+</html>

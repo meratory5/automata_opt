@@ -63,11 +63,12 @@
     if (n === 1) { pos[states[0]] = [w / 2, h / 2]; return pos; }
     if (n <= 4) {
       // 横一列
-      const gap = (w - 120) / (n - 1);
-      states.forEach((s, i) => { pos[s] = [60 + gap * i, h / 2 + 10]; });
+      // 左は「開始」の矢印の分だけ空ける
+      const gap = (w - 170) / (n - 1);
+      states.forEach((s, i) => { pos[s] = [115 + gap * i, h / 2 + 10]; });
       return pos;
     }
-    const cx = w / 2, cy = h / 2 + 10, rx = w / 2 - 70, ry = h / 2 - 60;
+    const cx = w / 2 + 20, cy = h / 2 + 10, rx = w / 2 - 110, ry = h / 2 - 60;
     states.forEach((s, i) => {
       const t = Math.PI + (2 * Math.PI * i) / n;
       pos[s] = [cx + rx * Math.cos(t), cy + ry * Math.sin(t)];
@@ -83,9 +84,13 @@
   // svg: <svg> 要素。opts: { active: 状態名, edge: [from, sym], visited: Set, width, height }
   function render(svg, dfa, opts) {
     opts = opts || {};
-    const vb = svg.viewBox && svg.viewBox.baseVal && svg.viewBox.baseVal.width
-      ? svg.viewBox.baseVal : { width: opts.width || 640, height: opts.height || 320 };
-    const W = vb.width, H = vb.height;
+    // 最初の viewBox を「配置に使う大きさ」として覚えておく（描いた後で viewBox を中身に合わせて詰めるため）
+    if (!svg.dataset.baseW) {
+      const vb0 = svg.viewBox && svg.viewBox.baseVal && svg.viewBox.baseVal.width
+        ? svg.viewBox.baseVal : { width: opts.width || 640, height: opts.height || 320 };
+      svg.dataset.baseW = vb0.width; svg.dataset.baseH = vb0.height;
+    }
+    const W = +svg.dataset.baseW, H = +svg.dataset.baseH;
     while (svg.firstChild) svg.removeChild(svg.firstChild);
 
     const defs = el("defs", {}, svg);
@@ -171,6 +176,18 @@
       const t = el("text", { x, y: y + 5, class: "nlabel" + (name.length > 3 ? " small" : "") }, g);
       t.textContent = name;
     }
+
+    // 中身に合わせて viewBox を詰める（図が小さく見えないように）。高さは幅の 0.38 以上にする
+    try {
+      const b = svg.getBBox();
+      if (b.width > 0) {
+        const pad = 18;
+        let x = b.x - pad, y = b.y - pad, w = b.width + 2 * pad, h = b.height + 2 * pad;
+        const minH = w * 0.38;
+        if (h < minH) { y -= (minH - h) / 2; h = minH; }
+        svg.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);
+      }
+    } catch (e) { /* 非表示のときは getBBox が使えない。そのままにする */ }
     return pos;
   }
 
