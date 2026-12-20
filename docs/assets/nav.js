@@ -13,6 +13,7 @@
     ["simplex", "simplex.html", "シンプレックス表"],
     ["dijkstra", "dijkstra.html", "最短路"],
     ["knapsack", "knapsack.html", "ナップサック"],
+    ["tsp", "tsp.html", "巡回セールスマン"],
   ];
   const h = document.querySelector("header.top");
   if (!h) return;

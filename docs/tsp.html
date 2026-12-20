@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>巡回セールスマン問題 — automata_opt</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  svg#board { width: 100%; height: auto; display: block; background: #fff; border: 1px solid var(--line); border-radius: 8px; cursor: crosshair; }
+  #board .city { fill: #1f2328; }
+  #board .city.first { fill: #15803d; }
+  #board .tour { fill: none; stroke: #2563eb; stroke-width: 2.5; stroke-linejoin: round; }
+  #board .best { fill: none; stroke: #15803d; stroke-width: 6; stroke-opacity: .25; stroke-linejoin: round; }
+  #board .swap { stroke: #ea580c; stroke-width: 4; }
+  table.res td, table.res th { padding: 4px 10px; }
+  table.res td.num { font-family: var(--mono); text-align: right; }
+</style>
+</head>
+<body>
+<header class="top" data-here="tsp"></header>
+<script src="assets/nav.js"></script>
+<main>
+  <h1>巡回セールスマン問題</h1>
+  <p class="lead">町を全部 1 回ずつ回って出発地に戻る、いちばん短い道は？ 問題は簡単に言えるのに、町が増えると全部の道を試すのは絶望的になる。そこで「そこそこ良い道を速く」見つける工夫が要る。</p>
+
+  <div class="grid2">
+    <div>
+      <svg id="board" viewBox="0 0 600 420"></svg>
+      <div class="row" style="margin-top:8px">
+        <button id="bRand">でたらめな町</button>
+        <label class="small">町の数 <input id="n" type="number" min="3" max="60" value="9" style="width:4.5em"></label>
+        <button id="bCircle">円に並べる</button>
+        <button id="bClear">消す</button>
+        <span class="small muted">盤をクリックで町を足せる</span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="bNN" class="primary">最近傍法</button>
+        <button id="b2opt" class="primary">2-opt でほどく</button>
+        <button id="bBrute">全探索（9 町まで）</button>
+        <button id="bShuffle">でたらめな順</button>
+      </div>
+      <div id="status" class="verdict wait" style="margin-top:10px"></div>
+    </div>
+    <div>
+      <div class="panel">
+        <b>結果</b>
+        <table class="delta res" id="res" style="margin-top:6px"></table>
+        <p class="small muted" id="count"></p>
+      </div>
+      <div class="panel explain small" style="margin-top:12px">
+        <p><b>全探索</b>: 回る順番を全部試す。n 町なら (n−1)!/2 通り（出発地と向きの違いは同じ道）。10 町で 18 万通り、20 町で 6 京通り。速いコンピュータでもすぐ無理になる。</p>
+        <p><b>最近傍法</b>: 今いる町から、まだ行っていない<b>いちばん近い町</b>へ行く。速いが、最後に遠くへ戻る羽目になりやすい。</p>
+        <p><b>2-opt</b>: 道の中の 2 本の線を選び、つなぎ方を入れ替えて（間の区間を逆向きにして）短くなるなら入れ替える。短くならなくなるまで続ける。交差している 2 本は必ずほどける（ほどくと短くなる）ので、終わった道には交差が無い。</p>
+        <p>どのやり方も、全探索以外は「いちばん短い」とは限らない。でも実用ではこういう工夫を組み合わせ、何万もの町でも最短に近い道を見つけている。</p>
+      </div>
+    </div>
+  </div>
+
+  <footer><a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a></footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let cities = [], tour = [], best = null, swapLine = null, timer = null;
+const results = {};
+
+const dist = (a, b) => Math.hypot(cities[a][0] - cities[b][0], cities[a][1] - cities[b][1]);
+function length(t) { let s = 0; for (let i = 0; i < t.length; i++) s += dist(t[i], t[(i + 1) % t.length]); return s; }
+
+function draw() {
+  const svg = $("board"); while (svg.firstChild) svg.removeChild(svg.firstChild);
+  const NS = "http://www.w3.org/2000/svg", E = (n, a) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); return e; };
+  const pts = (t) => t.map(i => cities[i].join(",")).join(" ");
+  if (best && best.length === cities.length) E("polygon", { points: pts(best), class: "best" });
+  if (tour.length === cities.length && tour.length > 1) E("polygon", { points: pts(tour), class: "tour" });
+  if (swapLine) for (const [a, b] of swapLine) E("line", { x1: cities[a][0], y1: cities[a][1], x2: cities[b][0], y2: cities[b][1], class: "swap" });
+  cities.forEach(([x, y], i) => E("circle", { cx: x, cy: y, r: i === tour[0] ? 7 : 5, class: "city" + (i === tour[0] ? " first" : "") }));
+  // 結果表
+  const rows = Object.entries(results);
+  const min = Math.min(...rows.map(([, v]) => v));
+  $("res").innerHTML = "<tr><th>やり方</th><th>道の長さ</th><th>最短との比</th></tr>" + rows.map(([k, v]) =>
+    `<tr><td>${k}</td><td class="num">${v.toFixed(1)}</td><td class="num">${results["全探索（最短）"] ? (v / results["全探索（最短）"] * 100).toFixed(1) + "%" : (v === min ? "いちばん短い" : "")}</td></tr>`).join("");
+  const n = cities.length;
+  let f = 1; for (let k = 2; k < n; k++) f *= k;
+  $("count").textContent = n >= 3 ? `${n} 町の道の数（全探索で調べる数）: (${n}−1)!/2 = ${n > 20 ? "約 " + (f / 2).toExponential(2) : Math.round(f / 2).toLocaleString()} 通り` : "";
+}
+
+function stop() { if (timer) { clearInterval(timer); timer = null; } swapLine = null; }
+function setCities(c) { stop(); cities = c; tour = cities.map((_, i) => i); best = null; for (const k in results) delete results[k]; results["でたらめな順"] = length(tour); $("status").className = "verdict wait"; $("status").textContent = `${cities.length} 町。いまの道は番号順（でたらめ）。`; draw(); }
+function randomCities(n) { const c = []; for (let i = 0; i < n; i++) c.push([30 + Math.random() * 540, 30 + Math.random() * 360]); return c; }
+
+$("bRand").onclick = () => setCities(randomCities(Math.max(3, Math.min(60, +$("n").value))));
+$("bCircle").onclick = () => { const n = Math.max(3, Math.min(60, +$("n").value)); const c = []; for (let i = 0; i < n; i++) { const t = 2 * Math.PI * i / n; c.push([300 + 170 * Math.cos(t), 210 + 170 * Math.sin(t)]); } for (let i = c.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [c[i], c[j]] = [c[j], c[i]]; } setCities(c); };
+$("bClear").onclick = () => setCities([]);
+$("board").onclick = (e) => {
+  if (timer) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * 600, y = (e.clientY - r.top) / r.height * 420;
+  setCities([...cities, [x, y]]);
+};
+$("bShuffle").onclick = () => { stop(); for (let i = tour.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [tour[i], tour[j]] = [tour[j], tour[i]]; } results["でたらめな順"] = length(tour); $("status").textContent = "でたらめな順にした。"; draw(); };
+
+// 最近傍法（1 歩ずつ見せる）
+$("bNN").onclick = () => {
+  stop(); if (cities.length < 3) return;
+  const used = new Set([0]); tour = [0];
+  const partial = () => { const t = tour.slice(); return t; };
+  timer = setInterval(() => {
+    const cur = tour[tour.length - 1];
+    let nx = -1;
+    for (let i = 0; i < cities.length; i++) if (!used.has(i) && (nx < 0 || dist(cur, i) < dist(cur, nx))) nx = i;
+    if (nx < 0) { stop(); results["最近傍法"] = length(tour); $("status").className = "verdict ok"; $("status").textContent = `最近傍法: 長さ ${length(tour).toFixed(1)}。最後に出発地へ戻る線が長くなりがち。続けて「2-opt でほどく」を押してみて。`; draw(); return; }
+    used.add(nx); tour.push(nx);
+    // 途中は開いた道として描く
+    const svgTour = tour.slice();
+    drawPartial(svgTour);
+  }, Math.max(30, 1500 / cities.length));
+};
+function drawPartial(t) {
+  draw();
+  const svg = $("board"), NS = "http://www.w3.org/2000/svg";
+  const pl = document.createElementNS(NS, "polyline");
+  pl.setAttribute("points", t.map(i => cities[i].join(",")).join(" ")); pl.setAttribute("class", "tour");
+  svg.insertBefore(pl, svg.firstChild);
+  $("status").className = "verdict wait"; $("status").textContent = `最近傍法: ${t.length}/${cities.length} 町目。いまの町からいちばん近い、まだ行っていない町へ。`;
+}
+
+// 2-opt（改善を 1 つずつ見せる）
+function twoOptStep() {
+  const n = tour.length;
+  for (let i = 0; i < n - 1; i++) for (let j = i + 2; j < n; j++) {
+    if (i === 0 && j === n - 1) continue;
+    const a = tour[i], b = tour[i + 1], c = tour[j], d = tour[(j + 1) % n];
+    const delta = dist(a, c) + dist(b, d) - dist(a, b) - dist(c, d);
+    if (delta < -1e-9) {
+      swapLine = [[a, b], [c, d]];
+      const mid = tour.slice(i + 1, j + 1).reverse();
+      tour.splice(i + 1, mid.length, ...mid);
+      return true;
+    }
+  }
+  return false;
+}
+$("b2opt").onclick = () => {
+  stop(); if (cities.length < 4) return;
+  let k = 0;
+  timer = setInterval(() => {
+    const before = length(tour);
+    if (!twoOptStep()) { stop(); results["2-opt の後"] = length(tour); $("status").className = "verdict ok"; $("status").textContent = `2-opt: ${k} 回入れ替えて、もう短くならない。長さ ${length(tour).toFixed(1)}。交差が無くなっている。`; draw(); return; }
+    k++; draw(); swapLine = null;
+    $("status").className = "verdict wait"; $("status").textContent = `2-opt: ${k} 回目の入れ替え（オレンジの 2 本をつなぎ替え）。${before.toFixed(1)} → ${length(tour).toFixed(1)}`;
+  }, Math.max(60, 600 - cities.length * 10));
+};
+
+// 全探索（9 町まで）。0 を出発地に固定し、残りの並べ方を全部
+$("bBrute").onclick = () => {
+  stop(); const n = cities.length;
+  if (n > 9) { $("status").className = "verdict ng"; $("status").textContent = `全探索は 9 町まで（${n} 町だと ${(() => { let f = 1; for (let k = 2; k < n; k++) f *= k; return (f / 2).toLocaleString(); })()} 通り）。`; return; }
+  if (n < 3) return;
+  const rest = cities.map((_, i) => i).slice(1);
+  let bestLen = Infinity, bestT = null, cnt = 0;
+  const perm = (arr, l) => {
+    if (l === arr.length) { cnt++; const t = [0, ...arr]; const L = length(t); if (L < bestLen) { bestLen = L; bestT = t; } return; }
+    for (let i = l; i < arr.length; i++) { [arr[l], arr[i]] = [arr[i], arr[l]]; perm(arr, l + 1); [arr[l], arr[i]] = [arr[i], arr[l]]; }
+  };
+  const t0 = performance.now(); perm(rest, 0); const ms = performance.now() - t0;
+  best = bestT; results["全探索（最短）"] = bestLen;
+  $("status").className = "verdict ok"; $("status").textContent = `全探索: ${cnt.toLocaleString()} 通りの並べ方（向きの違いも別に数えた）を ${ms.toFixed(0)} ms で調べた。最短 ${bestLen.toFixed(1)}（薄い緑の太線）。`;
+  draw();
+};
+
+setCities(randomCities(9));
+</script>
+</body>
+</html>
