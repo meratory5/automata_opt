@@ -64,11 +64,13 @@
     if (n <= 4) {
       // 横一列
       // 左は「開始」の矢印の分だけ空ける
-      const gap = (w - 170) / (n - 1);
+      // 間を空けすぎると、viewBox を詰めたときに丸が小さく見えるので上限をつける
+      const gap = Math.min(170, (w - 170) / (n - 1));
       states.forEach((s, i) => { pos[s] = [115 + gap * i, h / 2 + 10]; });
       return pos;
     }
-    const cx = w / 2 + 20, cy = h / 2 + 10, rx = w / 2 - 110, ry = h / 2 - 60;
+    const rx = Math.min(w / 2 - 110, 60 * n), ry = Math.min(h / 2 - 60, 40 * n);
+    const cx = 130 + rx, cy = h / 2 + 10;
     states.forEach((s, i) => {
       const t = Math.PI + (2 * Math.PI * i) / n;
       pos[s] = [cx + rx * Math.cos(t), cy + ry * Math.sin(t)];
@@ -141,7 +143,16 @@
       const [x2, y2] = pos[g.to];
       const reverse = groups.has(g.to + "\u0000" + g.from);
       const [ux, uy] = unit(x2 - x1, y2 - y1);
-      const bend = reverse ? 32 : 0;
+      // 真っすぐ引くと途中の丸にぶつかるときは、大きく弧を描いて迂回する
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      const blocked = dfa.states.some(o => {
+        if (o === g.from || o === g.to || !pos[o]) return false;
+        const [ox, oy] = pos[o];
+        const t = ((ox - x1) * ux + (oy - y1) * uy);
+        if (t <= 0 || t >= len) return false;
+        return Math.abs((ox - x1) * uy - (oy - y1) * ux) < R + 8;
+      });
+      const bend = blocked ? Math.max(60, len * 0.32) : (reverse ? 32 : 0);
       const cx = (x1 + x2) / 2 - uy * bend, cy = (y1 + y2) / 2 + ux * bend;
       const [su, sv] = unit(cx - x1, cy - y1);
       const [eu, ev] = unit(cx - x2, cy - y2);

@@ -7,7 +7,14 @@
 <link rel="stylesheet" href="assets/style.css">
 <style>
   .layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 18px; align-items: start; }
-  @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } }
+  @media (min-width: 821px) { .grid2.half { grid-template-columns: minmax(0,1fr) minmax(0,1fr); } }
+  @media (max-width: 820px) {
+    .layout { grid-template-columns: 1fr; }
+    .plist { display: flex; flex-wrap: wrap; gap: 4px; }
+    .plist li { padding: 2px 8px; border: 1px solid var(--line); font-size: 14px; }
+    .plist .mark:empty { display: none; }
+    .plist .lv { display: none; }
+  }
   .plist { list-style: none; margin: 0; padding: 0; }
   .plist li { padding: 6px 10px; border-radius: 6px; cursor: pointer; display: flex; gap: 8px; }
   .plist li:hover { background: #f1efea; }
@@ -44,7 +51,7 @@
         <p class="small muted" id="pmeta" style="margin-bottom:0"></p>
       </div>
 
-      <div class="grid2" style="margin-top:14px; grid-template-columns: minmax(0,1fr) minmax(0,1fr)">
+      <div class="grid2 half" style="margin-top:14px">
         <div>
           <svg id="dg" class="diagram" viewBox="0 0 640 340"></svg>
           <div class="panel" style="margin-top:12px">
