@@ -12,6 +12,7 @@
   <nav>
     <a href="dfa.html">DFA を動かす</a>
     <a href="puzzle.html">DFA パズル</a>
+    <a href="nfa.html">NFA</a>
     <a href="lp.html">線形計画</a>
   </nav>
 </header>
@@ -31,6 +32,11 @@
       <h3>DFA パズル</h3>
       <p>「1 で終わる」「11 を含まない」などの条件に合う機械を自分で作る。間違えると、食い違う文字列を見せてくれる。おまけに「作れない問題」も。</p>
     </a>
+    <a class="card" href="nfa.html">
+      <span class="tag">その次</span>
+      <h3>NFA — 分身する機械</h3>
+      <p>行き先が 2 つあったら分身して両方へ。光る分身の集合をそのまま 1 つの状態にすると DFA に直せる（部分集合構成）。状態が 2<sup>n</sup> 個に増える様子も。</p>
+    </a>
   </div>
 
   <h2>数理最適化</h2>
@@ -43,7 +49,7 @@
   </div>
 
   <h2>おすすめの順番</h2>
-  <p>DFA を動かす（例を 2〜3 個）→ DFA パズル（★ を 3 問）→ 線形計画。<br>
+  <p>DFA を動かす（例を 2〜3 個）→ DFA パズル（★ を 3 問）→ NFA → 線形計画。<br>
   Python で同じことをやる版と、説明の文章は <a href="https://github.com/meratory5/automata_opt">GitHub のリポジトリ</a>の <code>automata/</code> と <code>optimization/</code> にある。</p>
 
   <footer>2026-12-19 から作っている。<a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a></footer>

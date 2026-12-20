@@ -111,11 +111,14 @@
     for (const q of dfa.states) {
       const row = dfa.delta[q] || {};
       for (const a of dfa.alphabet) {
-        const t = row[a];
-        if (!t || !pos[t]) continue;
-        const key = q + "\u0000" + t;
-        if (!groups.has(key)) groups.set(key, { from: q, to: t, syms: [] });
-        groups.get(key).syms.push(a);
+        // NFA のときは行き先が配列（複数）になる
+        const ts = Array.isArray(row[a]) ? row[a] : [row[a]];
+        for (const t of ts) {
+          if (!t || !pos[t]) continue;
+          const key = q + "\u0000" + t;
+          if (!groups.has(key)) groups.set(key, { from: q, to: t, syms: [] });
+          groups.get(key).syms.push(a);
+        }
       }
     }
 
@@ -123,8 +126,9 @@
     const gNodes = el("g", {}, svg);
 
     for (const g of groups.values()) {
-      const on = opts.edge && opts.edge[0] === g.from && g.syms.includes(opts.edge[1]) &&
-        dfa.delta[g.from][opts.edge[1]] === g.to;
+      const on = (opts.edge && opts.edge[0] === g.from && g.syms.includes(opts.edge[1]) &&
+        dfa.delta[g.from][opts.edge[1]] === g.to) ||
+        (opts.edges && opts.edges.some(e => e[0] === g.from && e[2] === g.to && g.syms.includes(e[1])));
       const cls = "edge" + (on ? " on" : "");
       const label = g.syms.join(",");
       const [x1, y1] = pos[g.from];
@@ -177,14 +181,14 @@
     for (const q of dfa.states) {
       const [x, y] = pos[q];
       const isAcc = dfa.accept.includes(q);
-      const active = opts.active === q;
+      const active = opts.active === q || (opts.activeSet && opts.activeSet.has(q));
       const visited = opts.visited && opts.visited.has(q);
       const g = el("g", { class: "node" + (active ? " active" : "") + (visited ? " visited" : "") + (isAcc ? " accept" : ""),
         "data-state": q }, gNodes);
       el("circle", { cx: x, cy: y, r: R, class: "ring" }, g);
       if (isAcc) el("circle", { cx: x, cy: y, r: R - 5, class: "ring inner" }, g);
       const name = (dfa.labels && dfa.labels[q]) || q;
-      const t = el("text", { x, y: y + 5, class: "nlabel" + (name.length > 3 ? " small" : "") }, g);
+      const t = el("text", { x, y: y + 5, class: "nlabel" + (name.length > 3 ? " small" : "") + (name.length > 5 ? " tiny" : "") }, g);
       t.textContent = name;
     }
 
@@ -202,5 +206,36 @@
     return pos;
   }
 
-  window.Automata = { run, accepts, allStrings, render };
+  // ---- NFA ----
+  // NFA は delta[q][a] が状態の配列（空配列なら行き先なし）。ε 遷移は扱わない。
+  // 状態の集合を 1 文字ぶん進める
+  function nfaStep(nfa, set, a) {
+    const next = new Set();
+    for (const q of set) for (const t of ((nfa.delta[q] || {})[a] || [])) next.add(t);
+    return next;
+  }
+
+  // 部分集合構成: NFA と同じ言葉を受け付ける DFA を作る。
+  // DFA の状態 = NFA の状態の集合。名前は集合の要素を NFA の並び順でつないだもの（空集合は "∅"）
+  function subsetConstruction(nfa) {
+    const order = (set) => nfa.states.filter(q => set.has(q));
+    const nameOf = (set) => set.size === 0 ? "∅" : order(set).join("");
+    const startSet = new Set([nfa.start]);
+    const states = [], delta = {}, accept = [], members = {};
+    const queue = [startSet];
+    members[nameOf(startSet)] = startSet; states.push(nameOf(startSet));
+    while (queue.length) {
+      const S = queue.shift(), sn = nameOf(S);
+      delta[sn] = {};
+      if (order(S).some(q => nfa.accept.includes(q))) accept.push(sn);
+      for (const a of nfa.alphabet) {
+        const T = nfaStep(nfa, S, a), tn = nameOf(T);
+        delta[sn][a] = tn;
+        if (!members[tn]) { members[tn] = T; states.push(tn); queue.push(T); }
+      }
+    }
+    return { states, alphabet: nfa.alphabet, start: states[0], accept, delta, members };
+  }
+
+  window.Automata = { run, accepts, allStrings, render, nfaStep, subsetConstruction };
 })();

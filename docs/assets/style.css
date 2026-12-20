@@ -104,3 +104,5 @@ table.delta select { padding: 2px 6px; font-family: var(--mono); }
 footer { color: var(--muted); font-size: 13px; margin-top: 40px; border-top: 1px solid var(--line); padding-top: 10px; }
 kbd { font-family: var(--mono); font-size: 0.85em; border: 1px solid var(--line); border-bottom-width: 2px;
   border-radius: 4px; padding: 0 5px; background: #fff; }
+svg .nlabel.tiny { font-size: 10px; }
+@media (min-width: 821px) { .grid2.half { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }

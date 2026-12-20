@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NFA と、DFA への直し方 — automata_opt</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html">automata_opt</a>
+  <nav>
+    <a href="dfa.html">DFA を動かす</a>
+    <a href="puzzle.html">DFA パズル</a>
+    <a href="nfa.html" class="here">NFA</a>
+    <a href="lp.html">線形計画</a>
+  </nav>
+</header>
+<main>
+  <h1>NFA — 分身する機械と、DFA への直し方</h1>
+  <p class="lead">NFA（非決定性有限オートマトン）は、同じ文字で行き先が 2 つ以上あってもよい機械。そのときは<b>分身して両方へ進む</b>。最後に分身のどれか 1 つでも二重丸にいれば OK。</p>
+
+  <div class="row" style="margin-bottom:12px">
+    <label for="ex">例:</label><select id="ex"></select>
+  </div>
+
+  <div class="grid2 half">
+    <div>
+      <h2 style="margin-top:0">NFA（いま光っているのが分身のいる所）</h2>
+      <svg id="nfa" class="diagram" viewBox="0 0 640 300"></svg>
+      <div class="panel" style="margin-top:12px">
+        <div class="row">
+          <input id="inp" type="text" autocomplete="off" spellcheck="false">
+          <button id="bStep" class="primary">1 文字すすむ</button>
+          <button id="bAll">最後まで</button>
+          <button id="bReset">最初から</button>
+        </div>
+        <div class="row small muted" style="margin-top:6px"><span>試す:</span><div id="tries" class="chips"></div></div>
+        <div id="tape" class="tape" style="margin-top:10px"></div>
+        <div id="verdict" class="verdict wait"></div>
+        <div id="trace" class="trace" style="margin-top:6px"></div>
+      </div>
+      <div class="panel explain" id="explain" style="margin-top:12px"></div>
+    </div>
+    <div>
+      <h2 style="margin-top:0">同じ働きの DFA（部分集合構成）</h2>
+      <svg id="dfa" class="diagram" viewBox="0 0 640 420"></svg>
+      <p class="small" id="count"></p>
+      <div class="panel explain small">
+        <p><b>直し方</b>: 「分身がいまどこにいるか」は NFA の状態の<b>集合</b>。その集合を 1 つの状態とみなせば、次の集合はいつも 1 つに決まる＝DFA になる。</p>
+        <p>DFA の丸の中の文字は、そのとき分身がいる NFA の状態（例: AB なら A と B に分身がいる）。∅ は分身が全滅した状態（ゴミ箱）。</p>
+        <p>NFA の状態が n 個なら、集合は最大 2<sup>n</sup> 通り。だから DFA に直すと状態がとても増えることがある。「後ろから 3 文字目が 1」で見てほしい。</p>
+      </div>
+      <h2>表</h2>
+      <div id="table"></div>
+    </div>
+  </div>
+
+  <footer>ここでの NFA には ε 遷移（文字を読まずに移る矢印）は入れていない。<a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a></footer>
+</main>
+
+<script src="assets/automata.js"></script>
+<script>
+const EXAMPLES = [
+  {
+    name: "後ろから 2 文字目が 1",
+    states: ["A", "B", "C"], alphabet: ["0", "1"], start: "A", accept: ["C"],
+    delta: { A: { "0": ["A"], "1": ["A", "B"] }, B: { "0": ["C"], "1": ["C"] }, C: {} },
+    tries: ["10", "0110", "011", "11", "1"],
+    explain: `<p><b>0 と 1 の列で、最後から 2 番目が 1 なら OK。</b></p>
+      <p>A は「まだ様子見」。1 を読んだとき、<b>「これが後ろから 2 文字目かも」と思った分身</b>だけ B へ進み、本体は A に残る。B からあと 1 文字読んで C に着き、そこでちょうど終われば当たり。</p>
+      <p>当たりかどうかを前もって知らなくても、全部の可能性を同時に試せばよい、というのが NFA。DFA パズルで同じ問題を作ったときより、ずっと素直に書ける。</p>`
+  },
+  {
+    name: "後ろから 3 文字目が 1",
+    states: ["A", "B", "C", "D"], alphabet: ["0", "1"], start: "A", accept: ["D"],
+    delta: { A: { "0": ["A"], "1": ["A", "B"] }, B: { "0": ["C"], "1": ["C"] }, C: { "0": ["D"], "1": ["D"] }, D: {} },
+    tries: ["100", "0101", "1011", "1110", "011"],
+    // DFA の状態は「最後の 3 文字」と 1 対 1（D=3 文字前が 1、C=2 文字前、B=直前）。その並びで置く
+    dfaPos: { A: [90, 210], AB: [210, 100], AD: [210, 320], AC: [330, 160], ABD: [330, 260],
+              ABC: [450, 100], ACD: [450, 320], ABCD: [570, 210] },
+    explain: `<p><b>最後から 3 番目が 1 なら OK。</b> NFA なら状態は 4 つで済む。</p>
+      <p>でも DFA に直すと 8 状態になる（右）。DFA は「最後の 3 文字」を全部覚えておくしかないから（2×2×2 = 8 通り）。「後ろから k 文字目」なら NFA は k+1 状態、DFA は 2<sup>k</sup> 状態。</p>`
+  },
+  {
+    name: "「ab」か「ba」で終わる",
+    states: ["A", "B", "C", "D"], alphabet: ["a", "b"], start: "A", accept: ["D"],
+    delta: { A: { a: ["A", "B"], b: ["A", "C"] }, B: { b: ["D"] }, C: { a: ["D"] }, D: {} },
+    pos: { A: [130, 160], B: [300, 70], C: [300, 250], D: [470, 160] },
+    tries: ["ab", "aab", "abba", "aa", "bba", "bbb"],
+    explain: `<p><b>a と b の列で、最後が「ab」か「ba」なら OK。</b></p>
+      <p>A から、a を読んだら「ab の a かも」と B へ、b を読んだら「ba の b かも」と C へ分身を出す。本体はずっと A に残って次のチャンスを待つ。</p>`
+  }
+];
+
+const $ = (id) => document.getElementById(id);
+let nfa = EXAMPLES[0], D = null, i = 0;
+EXAMPLES.forEach((e, k) => { const o = document.createElement("option"); o.value = k; o.textContent = e.name; $("ex").appendChild(o); });
+const setName = (set) => set.size === 0 ? "∅" : "{" + nfa.states.filter(q => set.has(q)).join(",") + "}";
+const dName = (set) => set.size === 0 ? "∅" : nfa.states.filter(q => set.has(q)).join("");
+
+function setExample(k) {
+  nfa = EXAMPLES[k];
+  D = Automata.subsetConstruction(nfa);
+  if (nfa.dfaPos) D.pos = nfa.dfaPos;
+  $("ex").value = k;
+  $("explain").innerHTML = nfa.explain;
+  $("inp").value = nfa.tries[0];
+  const t = $("tries"); t.innerHTML = "";
+  for (const s of nfa.tries) {
+    const c = document.createElement("span"); c.className = "chip"; c.textContent = s;
+    c.onclick = () => { $("inp").value = s; i = 0; draw(); }; t.appendChild(c);
+  }
+  $("count").textContent = `NFA ${nfa.states.length} 状態 → DFA ${D.states.length} 状態（最大なら 2^${nfa.states.length} = ${2 ** nfa.states.length}）`;
+  i = 0; draw();
+}
+
+function draw() {
+  const s = Array.from($("inp").value).filter(ch => nfa.alphabet.includes(ch));
+  if (i > s.length) i = s.length;
+  let set = new Set([nfa.start]);
+  const sets = [set];
+  let edges = [];
+  for (let k = 0; k < i; k++) {
+    const next = Automata.nfaStep(nfa, set, s[k]);
+    if (k === i - 1) edges = [...set].flatMap(q => ((nfa.delta[q] || {})[s[k]] || []).map(t => [q, s[k], t]));
+    set = next; sets.push(set);
+  }
+  Automata.render($("nfa"), nfa, { activeSet: set, edges });
+  const dq = dName(set), prev = i > 0 ? dName(sets[sets.length - 2]) : null;
+  Automata.render($("dfa"), D, { active: dq, edge: prev ? [prev, s[i - 1]] : null });
+
+  const tape = $("tape"); tape.innerHTML = "";
+  s.forEach((ch, k) => { const c = document.createElement("div"); c.className = "cell" + (k < i ? " done" : "") + (k === i ? " cur" : ""); c.textContent = ch; tape.appendChild(c); });
+  const v = $("verdict");
+  if (i < s.length) { v.className = "verdict wait"; v.textContent = `分身がいる所: ${setName(set)}　次は「${s[i]}」`; }
+  else {
+    const ok = [...set].some(q => nfa.accept.includes(q));
+    v.className = "verdict " + (ok ? "ok" : "ng");
+    v.textContent = ok ? `受理（OK）— 分身のどれかが二重丸 ${setName(set)}` : `はじく — 二重丸に分身がいない ${setName(set)}`;
+  }
+  $("trace").textContent = "集合の移り方: " + sets.map((S, k) => (k ? ` —${s[k - 1]}→ ` : "") + setName(S)).join("");
+  drawTable(dq);
+  $("bStep").disabled = $("bAll").disabled = i >= s.length;
+}
+
+function drawTable(cur) {
+  let h = '<table class="delta"><tr><th>DFA の状態（分身の集合）</th>' + nfa.alphabet.map(a => `<th>${a}</th>`).join("") + "</tr>";
+  for (const q of D.states) {
+    const mark = (q === D.start ? "→" : "") + (D.accept.includes(q) ? "◎" : "");
+    h += `<tr class="${q === cur ? "cur" : ""}"><th>${mark} ${q}</th>` + nfa.alphabet.map(a => `<td>${D.delta[q][a]}</td>`).join("") + "</tr>";
+  }
+  $("table").innerHTML = h + "</table>";
+}
+
+$("ex").onchange = (e) => setExample(+e.target.value);
+$("inp").oninput = () => { i = 0; draw(); };
+$("bStep").onclick = () => { i++; draw(); };
+$("bAll").onclick = () => { i = 1e9; draw(); };
+$("bReset").onclick = () => { i = 0; draw(); };
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" && e.key !== "Enter") return;
+  if (e.key === "ArrowRight" || e.key === "Enter") { e.preventDefault(); i++; draw(); }
+  if (e.key === "ArrowLeft" && i > 0) { i--; draw(); }
+});
+setExample(0);
+</script>
+</body>
+</html>
