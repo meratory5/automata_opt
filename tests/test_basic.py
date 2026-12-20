@@ -131,3 +131,79 @@ def test_knapsack_matches_brute_force():
 def test_knapsack_greedy_loses_at_10():
     assert knapsack.knapsack(knapsack.ITEMS, 10)[0] == 20
     assert knapsack.greedy(knapsack.ITEMS, 10)[0] == 19
+
+
+# ---- NFA・正規表現（automata/nfa.py） ----
+import itertools as _it  # noqa: E402
+import random as _rnd  # noqa: E402
+import re as _re  # noqa: E402
+
+import nfa  # noqa: E402
+import maxflow  # noqa: E402
+
+REGEXES = ["(a|b)*abb", "a*b*", "(ab|a)(bc|c)", "a?", "(a|)b", "(a*)*", "(a|b)*a(a|b)(a|b)", "a+b+", "(ab)*|c", "((a|b)(a|b))*", "a(b|c)*a", "(0|1(01*0)*1)*"]
+
+
+def test_glushkov_matches_python_re():
+    for r in REGEXES:
+        n = nfa.glushkov(r)
+        alpha = sorted(set(c for c in r if c.isalnum()))
+        states, delta, acc = nfa.subset_construction(n)
+        for s in strings(alpha, 7):
+            want = _re.fullmatch(r, s) is not None
+            assert n.accepts(s) == want, (r, s)
+            S = frozenset(n.start)
+            for a in s:
+                S = delta[(S, a)]
+            assert (S in acc) == want, (r, s)
+
+
+def test_third_from_end_blowup():
+    states, _, _ = nfa.subset_construction(nfa.THIRD_FROM_END)
+    assert len(states) == 8
+    for s in strings("01", 9):
+        assert nfa.THIRD_FROM_END.accepts(s) == (len(s) >= 3 and s[-3] == "1")
+
+
+# ---- 最大流・マッチング（optimization/maxflow.py） ----
+
+def _min_cut_brute(edges, s, t):
+    inner = sorted({x for a, b, _ in edges for x in (a, b)} - {s, t})
+    best = None
+    for k in range(len(inner) + 1):
+        for sub in _it.combinations(inner, k):
+            c = maxflow.cut_capacity(edges, {s, *sub})
+            best = c if best is None else min(best, c)
+    return best
+
+
+def test_maxflow_examples():
+    assert maxflow.max_flow(maxflow.BASIC, "s", "t")[0] == 19
+    total, _, _, paths = maxflow.max_flow(maxflow.WITH_BACK, "s", "t")
+    assert total == 12 and any(back for _, _, back in paths)
+
+
+def test_maxflow_random_equals_min_cut():
+    rnd = _rnd.Random(1)
+    shape = [(a, b) for a, b, _ in maxflow.WITH_BACK]
+    for _ in range(300):
+        E = [(a, b, rnd.randint(0, 12)) for a, b in shape]
+        total, f, side, _ = maxflow.max_flow(E, "s", "t")
+        assert all(0 <= x <= c for x, (_, _, c) in zip(f, E))
+        for v in "abcd":
+            assert sum(x for x, (a, b, _) in zip(f, E) if b == v) == sum(x for x, (a, b, _) in zip(f, E) if a == v)
+        assert total == maxflow.cut_capacity(E, side) == _min_cut_brute(E, "s", "t")
+
+
+def test_matching_random_equals_brute():
+    rnd = _rnd.Random(2)
+    P, J = list("ABCDEF"), list("uvwxyz")
+    for _ in range(200):
+        pairs = [(p, j) for p in P for j in J if rnd.random() < 0.3]
+        m = maxflow.bipartite_matching(P, J, pairs)
+        assert len(set(m.values())) == len(m) and all((p, j) in pairs for p, j in m.items())
+        best = 0
+        for perm in _it.permutations(J):
+            best = max(best, sum((p, j) in pairs for p, j in zip(P, perm)))
+        assert len(m) == best
+    assert len(maxflow.bipartite_matching(maxflow.PEOPLE, maxflow.JOBS, maxflow.CHAIN)) == 6

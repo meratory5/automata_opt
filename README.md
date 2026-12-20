@@ -61,8 +61,8 @@ automata_opt/
 │       ├── automata.js   DFA の計算（run / accepts / allStrings）、NFA（nfaStep / subsetConstruction）、状態図の SVG 描画（render。NFA の複数の行き先・光る状態の集合にも対応）
 │       ├── nav.js        上のメニュー（ページを足したら PAGES に 1 行）
 │       └── style.css
-├── automata/             オートマトン: 解説 README.md と dfa.py
-├── optimization/         最適化: 解説 README.md と lp2d.py（角を全部調べる）・simplex.py（表のシンプレックス法）・dijkstra.py（最短路）・knapsack.py（ナップサック）
+├── automata/             オートマトン: 解説 README.md と dfa.py・nfa.py（NFA・部分集合構成・正規表現 → NFA）
+├── optimization/         最適化: 解説 README.md と lp2d.py（角を全部調べる）・simplex.py（表のシンプレックス法）・dijkstra.py（最短路）・knapsack.py（ナップサック）・maxflow.py（最大流・最小カット・二部マッチング）
 └── tests/test_basic.py   python -m pytest tests
 ```
 
@@ -71,6 +71,8 @@ automata_opt/
 ```powershell
 python -m http.server 8811 --bind 127.0.0.1 --directory docs   # → http://localhost:8811/
 python automata/dfa.py
+python automata/nfa.py
+python optimization/maxflow.py
 python optimization/lp2d.py
 python -m pytest tests
 ```
@@ -81,7 +83,7 @@ python -m pytest tests
 
 ブラウザで確かめたものは、Claude の内蔵ブラウザで http.server から開き、ページの関数を JavaScript から呼んで数えた。
 
-- pytest 13 本が通る（`python -m pytest tests`）: DFA 5 つを長さ 8〜10 までの全文字列で条件と突き合わせ／LP（角を全部調べる）／シンプレックス法はランダムな 2 変数の問題 200 個で角を全部調べる方法と最大値が一致／ダイクストラ法はランダムな道の時間 100 通りでフロイド–ワーシャル法と全点の距離が一致／ナップサックはランダムな 100 問と元の荷物の重さ 0〜15 で全部の組み合わせを試した答えと一致
+- pytest 18 本が通る（`python -m pytest tests`）: DFA 5 つを長さ 8〜10 までの全文字列で条件と突き合わせ／LP（角を全部調べる）／シンプレックス法はランダムな 2 変数の問題 200 個で角を全部調べる方法と最大値が一致／ダイクストラ法はランダムな道の時間 100 通りでフロイド–ワーシャル法と全点の距離が一致／ナップサックはランダムな 100 問と元の荷物の重さ 0〜15 で全部の組み合わせを試した答えと一致／正規表現 12 個でグルシコフの NFA・部分集合構成の DFA・Python の re.fullmatch が長さ 7 まで一致／最大流はでたらめな容量 300 通りで最小カット（全部の切り方）と一致／二部マッチングはでたらめな 200 通りで全探索（6! 通り）と一致
 - LP の答え: 最初の設定で (2, 6) 利益 36、作業時間 14 で (4.4, 4.8) 利益 37.2／整数なら (4, 5) 利益 37。Web 版と Python 版で一致
 - シンプレックス表のページで 4 例を最後まで解いた: パン屋 (0,0)→(0,7)→(2,6) で 36、変数 3 つ (0,0,0)→(5/2,0,0)→(2,0,1) で 13、分数の例 (22/5, 24/5) で 186/5、上限なしの例は「非有界」と出る。Python 版と同じ道のり
 - 最短路のページ: ランダムな道の時間 60 通り × 出発地・目的地 72 組 = 4320 組で、フロイド–ワーシャル法と最短時間・道のりの長さが一致（ブラウザで確かめた）。最初の地図で 家 → 山 は 17 分（家 → 公園 → 病院 → 川 → 山）

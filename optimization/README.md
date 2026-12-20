@@ -68,7 +68,7 @@ Web 版: https://meratory5.github.io/automata_opt/tsp.html （Python 版は未�
 
 ## 6. 最大流と最小カット
 
-Web 版: https://meratory5.github.io/automata_opt/maxflow.html （Python 版は未作成）
+Web 版: https://meratory5.github.io/automata_opt/maxflow.html 、Python 版: `python optimization/maxflow.py`（`max_flow` が見つけた道は Web 版と同じ順になる）
 
 - 管ごとの容量を超えず、途中の点では入る量と出る量が等しいように、s から t へできるだけ多く流す。
 - エドモンズ–カープ法: 残りの余裕で s から t へ行ける道を、辺の数が最少のもの（幅優先探索）から探し、ボトルネックの分だけ流し足す。流している管を逆にたどってよい（流した分の取り消し）。
@@ -76,7 +76,7 @@ Web 版: https://meratory5.github.io/automata_opt/maxflow.html （Python 版は�
 
 ## 7. マッチング（二部マッチング）
 
-Web 版: https://meratory5.github.io/automata_opt/matching.html （Python 版は未作成）
+Web 版: https://meratory5.github.io/automata_opt/matching.html 、Python 版: `optimization/maxflow.py` の `bipartite_matching`（最大流で解く。Web 版は増やせる道を直接探すので、同じ組の数でも割り当ての中身はちがうことがある）
 
 - 人と係のように 2 つに分かれた点の間の線から、端を共有しない線をできるだけ多く選ぶ。
 - 増やせる道（交互の道）: 相手のいない人から「使っていない線」「選んだ線」を交互にたどって相手のいない係に着く道。道の上の線を入れかえると 1 組増える。そんな道が無いことと最大であることは同じ（ベルジュの定理）。

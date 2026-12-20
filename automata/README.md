@@ -87,8 +87,16 @@ python automata/dfa.py 1011     # 「1 が偶数個」に 1011 を読ませて�
 `dfa.py` の `DFA` クラス: `accepts(s)`（OK か）、`trace(s)`（通った状態の列）、`language(n)`（長さ n までの受理される文字列）、`show(s)`（道のりの文字列）。
 例は `EVEN_ONES`、`CONTAINS_AB`、`ENDS_01`、`DIV3`、`VENDING`（Web 版と同じ）。
 
+```powershell
+python automata/nfa.py                  # 例の NFA・正規表現を DFA に直して状態数を出す
+python automata/nfa.py "(a|b)*abb"      # 好きな正規表現で
+```
+
+`nfa.py`: `NFA` クラス（`accepts`、`step`）、`subset_construction(nfa)`（部分集合構成。状態は frozenset で、空集合＝ゴミ箱も 1 状態に数える）、`glushkov(regex)`（正規表現 → ε なし NFA。使える記号は Web 版と同じ `| * + ? ( )` と英数字）。
+テストで、12 個の正規表現について NFA・DFA・Python の `re.fullmatch` が長さ 7 までの全文字列で一致することを確かめている。
+
 ## 9. 次にやること（予定・未作成）
 
-- NFA の Python 版（今は Web 版だけ）。ε 遷移（文字を読まずに移る矢印）
+- ε 遷移（文字を読まずに移る矢印）のある NFA
 - DFA から正規表現を作る（状態消去法）
 - 最小化の Python 版、ホップクロフトの速いやり方
