@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>線形計画を図で見る — automata_opt</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  svg#plot { width: 100%; height: auto; display: block; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+  #plot .grid line { stroke: #eeeae3; }
+  #plot .axis { stroke: #555; stroke-width: 1.2; }
+  #plot .tick { font-size: 11px; fill: var(--muted); text-anchor: middle; }
+  #plot .region { fill: #dbe7ff; fill-opacity: .7; stroke: #2563eb; stroke-width: 1.5; }
+  #plot .cline { stroke-width: 1.6; }
+  #plot .clabel { font-size: 12px; }
+  #plot .vertex { fill: #fff; stroke: #2563eb; stroke-width: 2; }
+  #plot .vertex.best { fill: #ea580c; stroke: #ea580c; }
+  #plot .vlabel { font-size: 12px; fill: #1f2328; paint-order: stroke; stroke: #fff; stroke-width: 4px; }
+  #plot .level { stroke: #ea580c; stroke-width: 2.2; stroke-dasharray: 7 5; }
+  #plot .grad { stroke: #ea580c; stroke-width: 2; fill: none; }
+  #plot .ipt { fill: #9aa0a6; }
+  #plot .ipt.ok { fill: #1f2328; }
+  #plot .ipt.best { fill: #15803d; }
+  #plot .walker { fill: #ea580c; stroke: #fff; stroke-width: 2; transition: cx .5s, cy .5s; }
+  .sl { display: grid; grid-template-columns: 9em 1fr 3.2em; gap: 8px; align-items: center; margin: 4px 0; }
+  .sl input { width: 100%; }
+  .sl output { font-family: var(--mono); text-align: right; }
+  .sw { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 6px; }
+  .math { font-family: var(--mono); font-size: 15px; background: #f6f4ef; padding: 8px 12px; border-radius: 6px; line-height: 1.8; }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html">automata_opt</a>
+  <nav>
+    <a href="dfa.html">DFA を動かす</a>
+    <a href="puzzle.html">DFA パズル</a>
+    <a href="lp.html" class="here">線形計画</a>
+  </nav>
+</header>
+<main>
+  <h1>線形計画を図で見る</h1>
+  <p class="lead">パン屋が、限られた材料と時間で、クッキー（x 箱）とケーキ（y 個）をいくつ作ればいちばんもうかるか。変数が 2 つなら、平面の図で答えが見える。</p>
+
+  <div class="grid2">
+    <div>
+      <svg id="plot" viewBox="0 0 520 500"></svg>
+      <div class="panel" style="margin-top:12px">
+        <div class="sl"><span>利益の線を動かす</span><input id="lev" type="range" min="0" max="100" value="40"><output id="levOut"></output></div>
+        <div class="row" style="margin-top:8px">
+          <button id="bWalk" class="primary">角をたどる（シンプレックス法）</button>
+          <label class="small"><input type="checkbox" id="intOn"> 整数だけ（整数計画）</label>
+          <button id="bFrac" class="small">答えが半端になる例</button>
+          <button id="bInit" class="small">最初に戻す</button>
+        </div>
+        <div id="walkLog" class="trace" style="margin-top:8px"></div>
+      </div>
+    </div>
+    <div>
+      <div class="panel">
+        <div class="math" id="model"></div>
+        <h2 style="margin-top:12px">1 つ作ったときの利益（百円）</h2>
+        <div class="sl"><span>クッキー 1 箱</span><input id="cx" type="range" min="0" max="10" step="0.5" value="3"><output id="cxOut"></output></div>
+        <div class="sl"><span>ケーキ 1 個</span><input id="cy" type="range" min="0" max="10" step="0.5" value="5"><output id="cyOut"></output></div>
+        <h2>使える量（右辺）</h2>
+        <div id="rhs"></div>
+        <div id="answer" class="verdict ok" style="margin-top:12px"></div>
+        <div id="ianswer" class="small" style="margin-top:6px"></div>
+      </div>
+      <div class="panel explain" style="margin-top:12px">
+        <p><b>見どころ</b></p>
+        <p>・青い範囲が「作れる組み合わせ」（実行可能領域）。どの制約も直線 1 本で、その片側だけが許される。</p>
+        <p>・オレンジの点線は「利益がちょうど ○○ になる組み合わせ」。スライダーで上げていくと、最後に範囲から離れる点がいちばんもうかる点。<b>それは必ず角（頂点）</b>になる。</p>
+        <p>・利益の値段を動かすと、線の傾きが変わり、いちばんの角が別の角へ<b>飛び移る</b>。途中で止まることはない。</p>
+        <p>・「角をたどる」は、(0,0) から隣の角へ、利益が上がる方へだけ進む。上がらなくなったら終わり。これがシンプレックス法の考え方（変数が何千あっても同じ）。</p>
+        <p>・「整数だけ」にすると、箱や個数は半端にできないので黒い点だけが候補になる。LP の答えを丸めても、整数での最善とは限らない。</p>
+      </div>
+    </div>
+  </div>
+
+  <footer>モデル: 最大化 c<sub>x</sub>x + c<sub>y</sub>y、条件 a<sub>i</sub>x + b<sub>i</sub>y ≤ r<sub>i</sub>（i = 1, 2, 3）、x, y ≥ 0。頂点は、半平面で多角形を順に切り取って求めている（Sutherland–Hodgman）。<br>
+  <a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a></footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const CONS = [
+  { name: "小麦粉 (kg)", a: 1, b: 2, r: 14, max: 24, color: "#2563eb" },
+  { name: "バター (箱)", a: 3, b: 1, r: 18, max: 30, color: "#7c3aed" },
+  { name: "作業時間 (時間)", a: 1, b: 1, r: 8, max: 14, color: "#0f766e" },
+];
+const XMAX = 10, YMAX = 10;
+const M = { l: 46, r: 20, t: 16, b: 40 }, W = 520, H = 500;
+const sx = (x) => M.l + (x / XMAX) * (W - M.l - M.r);
+const sy = (y) => H - M.b - (y / YMAX) * (H - M.t - M.b);
+const NS = "http://www.w3.org/2000/svg";
+function el(n, a, p) { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
+const fmt = (v) => (Math.abs(v - Math.round(v)) < 1e-9 ? String(Math.round(v)) : v.toFixed(2));
+
+// 右辺のスライダー
+CONS.forEach((c, i) => {
+  const d = document.createElement("div"); d.className = "sl";
+  d.innerHTML = `<span><span class="sw" style="background:${c.color}"></span>${c.name}</span>` +
+    `<input type="range" min="0" max="${c.max}" step="1" value="${c.r}" data-i="${i}"><output></output>`;
+  $("rhs").appendChild(d);
+  d.querySelector("input").oninput = (e) => { CONS[i].r = +e.target.value; stopWalk(); draw(); };
+});
+
+// 多角形を半平面 a x + b y <= r で切る
+function clip(poly, a, b, r) {
+  const out = [], f = (p) => a * p[0] + b * p[1] - r;
+  for (let k = 0; k < poly.length; k++) {
+    const P = poly[k], Q = poly[(k + 1) % poly.length], fp = f(P), fq = f(Q);
+    if (fp <= 1e-12) out.push(P);
+    if ((fp < -1e-12 && fq > 1e-12) || (fp > 1e-12 && fq < -1e-12)) {
+      const t = fp / (fp - fq); out.push([P[0] + t * (Q[0] - P[0]), P[1] + t * (Q[1] - P[1])]);
+    }
+  }
+  // ほぼ同じ点をまとめる
+  return out.filter((p, k) => { const q = out[(k + 1) % out.length]; return out.length < 2 || Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-9; });
+}
+
+function region() {
+  let poly = [[0, 0], [100, 0], [100, 100], [0, 100]];   // x, y >= 0 から始める
+  for (const c of CONS) poly = clip(poly, c.a, c.b, c.r);
+  return poly;
+}
+
+let walkTimer = null, walkPos = null;
+function stopWalk() { if (walkTimer) clearTimeout(walkTimer); walkTimer = null; walkPos = null; $("walkLog").textContent = ""; }
+
+function draw() {
+  const cx = +$("cx").value, cy = +$("cy").value;
+  $("cxOut").textContent = cx; $("cyOut").textContent = cy;
+  document.querySelectorAll("#rhs output").forEach((o, i) => o.textContent = CONS[i].r);
+  $("model").innerHTML = `最大化　${cx}x + ${cy}y<br>` +
+    CONS.map(c => `${c.a === 1 ? "" : c.a}x + ${c.b === 1 ? "" : c.b}y ≤ ${c.r}　<span class="muted">（${c.name}）</span>`).join("<br>") +
+    "<br>x ≥ 0, y ≥ 0";
+
+  const svg = $("plot"); while (svg.firstChild) svg.removeChild(svg.firstChild);
+  const defs = el("defs", {}, svg);
+  const cp = el("clipPath", { id: "box" }, defs);
+  el("rect", { x: sx(0), y: sy(YMAX), width: sx(XMAX) - sx(0), height: sy(0) - sy(YMAX) }, cp);
+  const mk = el("marker", { id: "ah", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto" }, defs);
+  el("path", { d: "M0,0 L10,5 L0,10 z", fill: "#ea580c" }, mk);
+
+  const g = el("g", { class: "grid" }, svg);
+  for (let k = 0; k <= XMAX; k++) {
+    el("line", { x1: sx(k), y1: sy(0), x2: sx(k), y2: sy(YMAX) }, g);
+    el("line", { x1: sx(0), y1: sy(k), x2: sx(XMAX), y2: sy(k) }, g);
+    el("text", { x: sx(k), y: sy(0) + 16, class: "tick" }, svg).textContent = k;
+    if (k > 0) el("text", { x: sx(0) - 12, y: sy(k) + 4, class: "tick" }, svg).textContent = k;
+  }
+  el("line", { x1: sx(0), y1: sy(0), x2: sx(XMAX), y2: sy(0), class: "axis" }, svg);
+  el("line", { x1: sx(0), y1: sy(0), x2: sx(0), y2: sy(YMAX), class: "axis" }, svg);
+  el("text", { x: sx(XMAX) - 4, y: sy(0) - 8, class: "tick", "text-anchor": "end" }, svg).textContent = "x（クッキー 箱）";
+  el("text", { x: sx(0) + 6, y: sy(YMAX) + 12, class: "tick", "text-anchor": "start" }, svg).textContent = "y（ケーキ 個）";
+
+  const body = el("g", { "clip-path": "url(#box)" }, svg);
+  const poly = region();
+  if (poly.length >= 3) el("polygon", { points: poly.map(p => sx(p[0]) + "," + sy(p[1])).join(" "), class: "region" }, body);
+
+  // 制約の直線
+  CONS.forEach((c) => {
+    let p1, p2;
+    if (c.b !== 0) { p1 = [0, c.r / c.b]; p2 = [XMAX * 2, (c.r - c.a * XMAX * 2) / c.b]; }
+    else { p1 = [c.r / c.a, 0]; p2 = [c.r / c.a, YMAX * 2]; }
+    el("line", { x1: sx(p1[0]), y1: sy(p1[1]), x2: sx(p2[0]), y2: sy(p2[1]), class: "cline", stroke: c.color }, body);
+  });
+
+  // 頂点と最適
+  const val = (p) => cx * p[0] + cy * p[1];
+  let best = -Infinity;
+  poly.forEach(p => { best = Math.max(best, val(p)); });
+  const bestPts = poly.filter(p => Math.abs(val(p) - best) < 1e-9);
+
+  // 整数点
+  let ibest = null;
+  if ($("intOn").checked) {
+    const feas = (x, y) => CONS.every(c => c.a * x + c.b * y <= c.r + 1e-9);
+    for (let x = 0; x <= XMAX; x++) for (let y = 0; y <= YMAX; y++) {
+      const ok = feas(x, y);
+      if (ok && (!ibest || val([x, y]) > val(ibest) + 1e-9)) ibest = [x, y];
+      el("circle", { cx: sx(x), cy: sy(y), r: ok ? 3.6 : 2, class: "ipt" + (ok ? " ok" : "") }, body);
+    }
+    if (ibest) el("circle", { cx: sx(ibest[0]), cy: sy(ibest[1]), r: 7, class: "ipt best" }, body);
+  }
+
+  // 利益が一定の線
+  const lv = (+$("lev").value / 100) * Math.max(best, 1) * 1.3;
+  $("levOut").textContent = fmt(lv);
+  if (cx > 0 || cy > 0) {
+    let a, b;
+    if (cy > 0) { a = [0, lv / cy]; b = [XMAX * 2, (lv - cx * XMAX * 2) / cy]; }
+    else { a = [lv / cx, 0]; b = [lv / cx, YMAX * 2]; }
+    el("line", { x1: sx(a[0]), y1: sy(a[1]), x2: sx(b[0]), y2: sy(b[1]), class: "level" }, body);
+    // 利益が増える向き（勾配）
+    const o = bestPts[0] || [0, 0], L = Math.hypot(cx, cy);
+    el("line", { x1: sx(o[0]), y1: sy(o[1]), x2: sx(o[0] + cx / L * 1.3), y2: sy(o[1] + cy / L * 1.3), class: "grad", "marker-end": "url(#ah)" }, body);
+  }
+
+  poly.forEach(p => {
+    const isBest = bestPts.includes(p);
+    el("circle", { cx: sx(p[0]), cy: sy(p[1]), r: isBest ? 6 : 4.5, class: "vertex" + (isBest ? " best" : "") }, svg);
+    const t = el("text", { x: sx(p[0]) + 8, y: sy(p[1]) - 8, class: "vlabel" }, svg);
+    t.textContent = `(${fmt(p[0])}, ${fmt(p[1])}) → ${fmt(val(p))}`;
+  });
+  if (walkPos) el("circle", { cx: sx(walkPos[0]), cy: sy(walkPos[1]), r: 9, class: "walker" }, svg);
+
+  const bp = bestPts[0];
+  $("answer").textContent = bestPts.length > 1
+    ? `いちばんの利益 ${fmt(best)}（百円）。角が 2 つ並んで同点なので、その間の辺の上ならどこでも同じ。`
+    : `いちばんの利益 ${fmt(best)}（百円）：クッキー ${fmt(bp[0])} 箱、ケーキ ${fmt(bp[1])} 個`;
+  $("ianswer").innerHTML = $("intOn").checked && ibest
+    ? `整数だけなら <b style="color:var(--ok)">クッキー ${ibest[0]} 箱、ケーキ ${ibest[1]} 個 → ${fmt(val(ibest))}</b>` +
+      (Math.abs(val(ibest) - best) > 1e-9 ? `（半端を許した LP より ${fmt(best - val(ibest))} 少ない）` : "（LP の答えがもともと整数）")
+    : "";
+  return { poly, val };
+}
+
+// 角をたどる: 多角形の隣どうしの角を、利益が上がる方へ
+$("bWalk").onclick = () => {
+  stopWalk();
+  const { poly, val } = draw();
+  let k = poly.findIndex(p => Math.abs(p[0]) < 1e-9 && Math.abs(p[1]) < 1e-9);
+  if (k < 0) k = 0;
+  const log = [];
+  const stepOnce = () => {
+    const p = poly[k];
+    walkPos = p; log.push(`(${fmt(p[0])}, ${fmt(p[1])}) 利益 ${fmt(val(p))}`);
+    draw(); $("walkLog").textContent = log.join("  →  ");
+    const n = poly.length, a = poly[(k + 1) % n], b = poly[(k - 1 + n) % n];
+    const best = val(a) >= val(b) ? [(k + 1) % n, a] : [(k - 1 + n) % n, b];
+    if (val(best[1]) > val(p) + 1e-9) { k = best[0]; walkTimer = setTimeout(stepOnce, 900); }
+    else { $("walkLog").textContent += "  … どちらの隣も上がらないので、ここがいちばん。"; walkTimer = null; }
+  };
+  stepOnce();
+};
+
+["cx", "cy"].forEach(id => $(id).oninput = () => { stopWalk(); draw(); });
+$("lev").oninput = draw;
+$("intOn").onchange = draw;
+function setAll(cx, cy, rs, intOn) {
+  stopWalk(); $("cx").value = cx; $("cy").value = cy;
+  rs.forEach((r, i) => { CONS[i].r = r; document.querySelectorAll("#rhs input")[i].value = r; });
+  $("intOn").checked = intOn; draw();
+}
+// 作業時間に余裕があると、小麦粉とバターの線の交点 (4.4, 4.8) が答えになる（半端）
+$("bFrac").onclick = () => setAll(3, 5, [14, 18, 14], true);
+$("bInit").onclick = () => setAll(3, 5, [14, 18, 8], false);
+draw();
+</script>
+</body>
+</html>

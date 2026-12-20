@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>automata_opt — オートマトンと最適化を手で動かす</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html">automata_opt</a>
+  <nav>
+    <a href="dfa.html">DFA を動かす</a>
+    <a href="puzzle.html">DFA パズル</a>
+    <a href="lp.html">線形計画</a>
+  </nav>
+</header>
+<main>
+  <h1>オートマトンと最適化を、手で動かして学ぶ</h1>
+  <p class="lead">読むだけでなく、押して・作って・確かめる。何も知らなくても、上から順に触れば分かるように作っている。</p>
+
+  <h2>オートマトン</h2>
+  <div class="cards">
+    <a class="card" href="dfa.html">
+      <span class="tag">はじめに</span>
+      <h3>DFA を動かす</h3>
+      <p>改札・自販機・「2 進数で 3 の倍数」など 6 つの機械に文字列を読ませて、1 文字ずつ状態が移るのを見る。</p>
+    </a>
+    <a class="card" href="puzzle.html">
+      <span class="tag">次に</span>
+      <h3>DFA パズル</h3>
+      <p>「1 で終わる」「11 を含まない」などの条件に合う機械を自分で作る。間違えると、食い違う文字列を見せてくれる。おまけに「作れない問題」も。</p>
+    </a>
+  </div>
+
+  <h2>数理最適化</h2>
+  <div class="cards">
+    <a class="card" href="lp.html">
+      <span class="tag">はじめに</span>
+      <h3>線形計画を図で見る</h3>
+      <p>パン屋のクッキーとケーキ。作れる範囲、利益の線、答えが角になる理由、シンプレックス法、整数計画とのちがい。</p>
+    </a>
+  </div>
+
+  <h2>おすすめの順番</h2>
+  <p>DFA を動かす（例を 2〜3 個）→ DFA パズル（★ を 3 問）→ 線形計画。<br>
+  Python で同じことをやる版と、説明の文章は <a href="https://github.com/meratory5/automata_opt">GitHub のリポジトリ</a>の <code>automata/</code> と <code>optimization/</code> にある。</p>
+
+  <footer>2026-12-19 から作っている。<a href="https://github.com/meratory5/automata_opt">ソース（GitHub）</a></footer>
+</main>
+</body>
+</html>

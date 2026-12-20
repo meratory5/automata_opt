@@ -3,34 +3,69 @@
 オートマトン（有限オートマトン・正規表現・文脈自由文法など）と数理最適化（線形計画・整数計画・凸最適化など）を、
 読むだけでなく、自分で作って動かしながら学ぶためのプロジェクト。
 
+**見る: https://meratory5.github.io/automata_opt/** （GitHub Pages）
+
+| ページ | 中身 |
+|---|---|
+| [DFA を動かす](https://meratory5.github.io/automata_opt/dfa.html) | 6 つの例（1 が偶数個、改札、ab を含む、末尾 01、2 進数で 3 の倍数、150 円の自販機）に文字列を読ませ、1 文字ずつ状態が移るのを見る。遷移表、受理される言葉の一覧つき。<kbd>→</kbd> で 1 文字進む |
+| [DFA パズル](https://meratory5.github.io/automata_opt/puzzle.html) | 9 問＋おまけ 1 問（作れない問題）。遷移表を埋めて機械を作り、長さ 8 までの全文字列で答え合わせ。解けた問題はブラウザ（localStorage）に保存 |
+| [線形計画](https://meratory5.github.io/automata_opt/lp.html) | パン屋の LP を平面の図で。利益の線、答えが角になること、シンプレックス法で角をたどる動き、整数計画とのちがい |
+
 ## 決まったこと
 
 - 2026-12-19 作成
-- GitHub: https://github.com/meratory5/automata_opt （非公開）
-- 置き場: `P:\project\automata_opt`
-- README などの説明は日本語で書く
-- 中身の設計（何をどの順で作るか）は、利用者と話して決める。決まったらこの README に書き足す
+- GitHub: https://github.com/meratory5/automata_opt （**公開**。2026-12-20 に利用者の指示で非公開から切り替えた）
+- Pages: `main` ブランチの `docs/` を公開（2026-12-20 設定）。push すると 1 分ほどで反映される
+- 置き場: `P:\project\automata_opt`。説明は日本語
+- 作り方: **Web（Pages で見る、動く図）と Python（同じことをコードで）の両方**。始める単元は **DFA**（オートマトン）と **2 変数の線形計画**（最適化）。
+  2026-12-20 に、利用者が「面白いものを作り続けて git に上げて、Pages も見たい」と任せたので Claude が決めた。利用者は「さっぱりわからない」ところから始めるので、前の知識が要らない所から入る
+- Web 版は**ビルドなしの素の HTML / JS**（`docs/` をそのまま配る。three.js などの外のライブラリも使っていない）
 
-## 予定しているフォルダの形（案。まだ作っていない）
+## フォルダの形
 
 ```
 automata_opt/
 ├── README.md
-├── automata/       オートマトン・形式言語
-└── optimization/   数理最適化
+├── docs/                 GitHub Pages で公開する Web 版
+│   ├── index.html        入口
+│   ├── dfa.html          DFA を動かす
+│   ├── puzzle.html       DFA パズル（問題は中の PUZZLES 配列。答えの例は sol）
+│   ├── lp.html           線形計画
+│   └── assets/
+│       ├── automata.js   DFA の計算（run / accepts / allStrings）と状態図の SVG 描画（render）
+│       └── style.css
+├── automata/             オートマトン: 解説 README.md と dfa.py
+├── optimization/         最適化: 解説 README.md と lp2d.py
+└── tests/test_basic.py   python -m pytest tests
 ```
 
-それぞれの中を「解説 md ＋ 動かすもの」にするか、など細かい形は未定。
-似た形の先例: `P:\project\mathproject`（テーマごとに 解説 md・Python・スライド）、
-`P:\project\liveslides`（ブラウザで押すと進むスライド）。
+## 手元で動かす
+
+```powershell
+python -m http.server 8811 --bind 127.0.0.1 --directory docs   # → http://localhost:8811/
+python automata/dfa.py
+python optimization/lp2d.py
+python -m pytest tests
+```
+
+`docs/` の HTML はファイルを直接開いても動く作り（ES modules を使わず、`<script src>` で読む）。ただし直接開いて確かめてはいない。確かめたのは上の http.server 経由（Claude の内蔵ブラウザ）。
+
+## 確かめたこと（2026-12-20）
+
+- パズル 9 問の答えの例が、どれも判定で「正解」になる（ブラウザで全問流した）
+- LP の答え: 最初の設定で (2, 6) 利益 36、作業時間 14 で (4.4, 4.8) 利益 37.2／整数なら (4, 5) 利益 37。Web 版と Python 版で一致
+- pytest 7 本が通る（DFA 5 つを長さ 8〜10 までの全文字列で、条件と突き合わせ）
+- スマホ幅での見た目は**未確認**
+
+## 分かったこと・はまった点
+
+- **無料プランでは、非公開リポジトリに Pages を付けられない**（API が 422「Your current plan does not support GitHub Pages for this repository」）。公開にすると付けられた
+- P: ドライブの git は dubious ownership で止まるので、`git config --global --add safe.directory P:/project/automata_opt` を入れてある
 
 ## まだ決めていないこと（未定）
 
 | 項目 | 状態 |
 |---|---|
-| 何で作るか（Web の動く図か、Python か、両方か） | 未定 |
-| どの単元から始めるか | 未定 |
-| 扱う範囲（オートマトン側: DFA/NFA・正規表現・CFG・チューリング機械など／最適化側: LP・IP・凸・グラフ上の最適化など） | 未定 |
+| 次の単元の順番 | 未定。候補（各フォルダの README の「次にやること」）: NFA と部分集合構成、正規表現、DFA の最小化／シンプレックス法の表、双対、最短路・ナップサック |
 | スライド（liveslides）を作るか | 未定 |
 | 教科書・参考書を決めるか | 未定 |
-| テスト（pytest など）を置くか | 未定 |
